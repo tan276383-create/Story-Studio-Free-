@@ -1,0 +1,13 @@
+{
+  "name": "Story Studio Free",
+  "image": "mcr.microsoft.com/devcontainers/python:1-3.11-bookworm",
+  "features": {
+    "ghcr.io/devcontainers/features/node:1": {
+      "version": "lts"
+    },
+    "ghcr.io/devcontainers/features/git:1": {}
+  },
+  "postCreateCommand": "bash scripts/install.sh",
+  "forwardPorts": [],
+  "remoteUser": "vscode"
+}
