@@ -1,0 +1,20 @@
+name: Validate free bootstrap
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Install bootstrap dependencies
+        run: bash scripts/install.sh
+      - name: Verify runtime and Story Studio skill
+        run: bash scripts/check.sh
