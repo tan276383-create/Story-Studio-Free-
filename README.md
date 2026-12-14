@@ -34,17 +34,24 @@ Bản triển khai riêng cho tài khoản này. Không sửa VideoAgents và kh
 
 Nguồn: https://github.com/konlu/story-studio
 
-## Chế độ Auto Production
+## Auto Production — video lịch sử tiếng Việt
 
-Chế độ mới chạy hoàn toàn nội bộ hoặc bằng các nguồn miễn phí công khai:
+Chạy chế độ mặc định để tự tìm chủ đề mới trên Wikipedia tiếng Việt, lấy phần giới thiệu nguồn, viết kịch bản tiếng Việt và tạo storyboard/prompt:
+
+```bash
+bash scripts/auto-production.sh
+```
+
+Chạy ngoại tuyến chỉ tạo bản nháp từ catalog đã cài; bản nháp không có nguồn truy xuất sẽ được đánh dấu **CHƯA KIỂM CHỨNG**, không được xem là kịch bản lịch sử hoàn chỉnh:
 
 ```bash
 bash scripts/auto-production.sh --offline
+```
+
+Có thể thêm `--render` để dựng MP4 dọc 9:16 từ thẻ chữ bằng FFmpeg:
+
+```bash
 bash scripts/auto-production.sh --render
 ```
 
-- `--offline`: không truy cập Wikipedia để kiểm tra; vẫn chọn và viết từ kho tư liệu/metadata hiện có.
-- `--render`: tạo MP4 9:16 bằng FFmpeg từ thẻ chữ cục bộ. Không tạo ảnh AI, giọng đọc hoặc video động từ dịch vụ trả phí.
-- Kết quả lưu tại `projects/auto-production/<ngày>-<topic>/`, gồm `state.json`, kịch bản, storyboard, nguồn và ảnh thẻ.
-
-Auto Production không tự gọi API trả phí, không lưu API Key và không giả định một công cụ miễn phí còn khả dụng. Các giai đoạn còn thiếu công cụ được ghi rõ trong `state.json` và `render.json`.
+Lưu ý: bản hiện tại chưa tạo ảnh AI, giọng đọc hoặc phụ đề tự động. MP4 `--render` chỉ là video thẻ chữ, không phải video minh họa hoàn chỉnh. Không gọi API trả phí và không tự bật thanh toán. Kết quả nằm trong `projects/auto-production/<ngày>-<topic>/`, gồm kịch bản, storyboard, prompt ảnh, nguồn và trạng thái kiểm chứng. Wikipedia chỉ là điểm khởi đầu; trước khi đăng cần đối chiếu thêm tài liệu đáng tin cậy độc lập.
