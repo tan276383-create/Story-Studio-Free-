@@ -18,3 +18,5 @@ jobs:
         run: bash scripts/install.sh
       - name: Verify runtime and Story Studio skill
         run: bash scripts/check.sh
+      - name: Run auto-production tests
+        run: python -m unittest discover -s scripts -p 'test_auto_production.py' -v
