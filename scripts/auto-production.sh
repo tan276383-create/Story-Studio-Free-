@@ -38,4 +38,15 @@ if ! command -v ffmpeg >/dev/null 2>&1 || ! command -v ffprobe >/dev/null 2>&1; 
   fi
 fi
 
+# Install the free Edge TTS client automatically when voiceover is enabled.
+# This uses the same Python interpreter that runs the production pipeline.
+if ! python3 -c 'import edge_tts' >/dev/null 2>&1; then
+  echo "edge-tts missing; attempting automatic installation..."
+  if python3 -m pip install --user edge-tts >/dev/null; then
+    echo "edge-tts installed successfully."
+  else
+    echo "WARNING: edge-tts could not be installed; continuing without voiceover."
+  fi
+fi
+
 python3 "$ROOT/scripts/auto_production.py" "$@"
