@@ -475,7 +475,8 @@ def main() -> int:
     parser.add_argument("--output-root", type=Path, default=ROOT / "projects/auto-production")
     parser.add_argument("--limit", type=int, default=8)
     parser.add_argument("--offline", action="store_true", help="Use only the installed catalog; skip online discovery and verification")
-    parser.add_argument("--render", action="store_true", help="Render an FFmpeg text-card MP4")
+    parser.add_argument("--render", dest="render", action="store_true", default=True, help="Render an FFmpeg text-card MP4 (default)")
+    parser.add_argument("--no-render", dest="render", action="store_false", help="Skip MP4 rendering")
     args = parser.parse_args()
     try:
         return run(args)
