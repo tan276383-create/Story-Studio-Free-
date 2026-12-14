@@ -38,6 +38,16 @@ class AutoProductionTests(unittest.TestCase):
         self.assertIn("CHƯA KIỂM CHỨNG", script["confirmed"])
         self.assertEqual(script["language"], "vi")
 
+    def test_subtitles_are_exported_as_srt(self):
+        scenes = [
+            {"start": 0.0, "end": 5.0, "text": "Mở đầu"},
+            {"start": 5.0, "end": 13.0, "text": "Bối cảnh lịch sử"},
+        ]
+        srt = ap.write_subtitles(scenes)
+        self.assertIn("00:00:00,000 --> 00:00:05,000", srt)
+        self.assertIn("00:00:05,000 --> 00:00:13,000", srt)
+        self.assertIn("Bối cảnh lịch sử", srt)
+
     def test_project_state_is_resumable(self):
         with tempfile.TemporaryDirectory() as temp:
             project = Path(temp)
