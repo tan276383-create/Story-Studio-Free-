@@ -48,10 +48,8 @@ Chạy ngoại tuyến chỉ tạo bản nháp từ catalog đã cài; bản nh�
 bash scripts/auto-production.sh --offline
 ```
 
-Có thể thêm `--render` để dựng MP4 dọc 9:16 từ thẻ chữ bằng FFmpeg:
+Mặc định hệ thống dựng MP4 dọc 9:16 bằng FFmpeg. Trước khi dựng, pipeline tìm ảnh minh họa trên Wikimedia Commons theo từng phân cảnh. Chỉ tải ảnh có metadata giấy phép thuộc nhóm CC BY, CC BY-SA, CC0 hoặc phạm vi công cộng; ảnh có điều khoản phi thương mại (NC), cấm tác phẩm phái sinh (ND), thiếu giấy phép rõ ràng hoặc không tải được sẽ bị bỏ qua. Nếu không có ảnh phù hợp, cảnh đó dùng thẻ chữ dự phòng.
 
-```bash
-bash scripts/auto-production.sh --render
-```
+Mỗi dự án xuất thêm `assets/` chứa ảnh đã tải và `IMAGE_CREDITS.md` ghi tên tệp, tác giả, giấy phép, trang nguồn và liên kết giấy phép. Hãy giữ ghi công khi sử dụng ảnh; tự kiểm tra lại trang tệp trước khi phát hành. Không phải chủ đề nào cũng có ảnh phù hợp.
 
-Lưu ý: bản hiện tại chưa tạo ảnh AI, giọng đọc hoặc phụ đề tự động. MP4 `--render` chỉ là video thẻ chữ, không phải video minh họa hoàn chỉnh. Không gọi API trả phí và không tự bật thanh toán. Kết quả nằm trong `projects/auto-production/<ngày>-<topic>/`, gồm kịch bản, storyboard, tệp phụ đề SRT, prompt ảnh riêng, nguồn và trạng thái kiểm chứng. Wikipedia chỉ là điểm khởi đầu; trước khi đăng cần đối chiếu thêm tài liệu đáng tin cậy độc lập.
+Lưu ý: pipeline hiện có ảnh tư liệu Commons và chuyển động khung hình cơ bản, nhưng **chưa có giọng đọc**; phụ đề được xuất riêng thành SRT, chưa ghép cứng vào MP4. Không gọi API trả phí và không tự bật thanh toán. Kết quả nằm trong `projects/auto-production/<ngày>-<topic>/`, gồm kịch bản, storyboard, SRT, prompt ảnh, nguồn và trạng thái kiểm chứng. Wikipedia chỉ là điểm khởi đầu; trước khi đăng cần đối chiếu thêm tài liệu đáng tin cậy độc lập.
