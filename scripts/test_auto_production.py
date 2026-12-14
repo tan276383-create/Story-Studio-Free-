@@ -16,6 +16,19 @@ class AutoProductionTests(unittest.TestCase):
         self.assertTrue(all("id" in item and "title" in item for item in candidates))
         self.assertTrue(all(item["score"] >= 0 for item in candidates))
 
+    def test_online_discovery_skips_generic_history_catalog_pages(self):
+        response = {"query": {"search": [
+            {"title": "Danh sách triều đại Việt Nam"},
+            {"title": "Triều đại Việt Nam"},
+            {"title": "Trần Hưng Đạo"},
+        ]}}
+        with patch.object(ap, "http_json", return_value=response):
+            candidates = ap.discover_online(limit=8)
+        titles = [item["title"] for item in candidates]
+        self.assertIn("Trần Hưng Đạo", titles)
+        self.assertNotIn("Danh sách triều đại Việt Nam", titles)
+        self.assertNotIn("Triều đại Việt Nam", titles)
+
     def test_script_has_explicit_uncertainty_and_source_boundaries(self):
         candidate = ap.discover(limit=1)[0]
         candidate["verification"] = {
