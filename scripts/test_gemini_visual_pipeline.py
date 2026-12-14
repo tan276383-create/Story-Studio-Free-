@@ -38,6 +38,15 @@ class GeminiVisualPipelineTests(unittest.TestCase):
         self.assertEqual(text_model, "gemini-3.5-flash-lite")
         self.assertEqual(image_model, "gemini-3.1-flash-lite-image")
 
+    def test_zero_free_tier_image_quota_is_reported_as_unavailable_not_waitable(self):
+        import io
+        import urllib.error
+        error_body = json.dumps({"error": {"message": "Quota exceeded for metric: generate_content_free_tier_requests, limit: 0, model: gemini-3.1-flash-lite-image"}}).encode()
+        error = urllib.error.HTTPError("https://example.invalid", 429, "Too Many Requests", {}, io.BytesIO(error_body))
+        with patch.object(gp.urllib.request, "urlopen", side_effect=error):
+            with self.assertRaisesRegex(gp.GeminiPaused, "quota Free Tier bằng 0"):
+                gp._request("gemini-3.1-flash-lite-image", "key", [{"text": "test"}], ["TEXT", "IMAGE"])
+
     def test_completed_image_is_reused_without_another_api_call(self):
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp) / "reference.png"
