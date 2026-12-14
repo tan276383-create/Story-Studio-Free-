@@ -250,10 +250,10 @@ def write_subtitles(scenes: list[dict]) -> str:
     for index, scene in enumerate(scenes, start=1):
         text = " ".join(str(scene.get("text", "")).split())
         blocks.append(
-            f"{index}\\n{srt_timestamp(float(scene['start']))} --> "
-            f"{srt_timestamp(float(scene['end']))}\\n{text}"
+            f"{index}\n{srt_timestamp(float(scene['start']))} --> "
+            f"{srt_timestamp(float(scene['end']))}\n{text}"
         )
-    return "\\n\\n".join(blocks) + "\\n"
+    return "\n\n".join(blocks) + "\n"
 
 
 def write_prompts(project: dict) -> dict:
