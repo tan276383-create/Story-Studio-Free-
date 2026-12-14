@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 import auto_production as ap
@@ -68,6 +69,22 @@ class AutoProductionTests(unittest.TestCase):
     def test_voiceover_can_be_disabled_without_network(self):
         with tempfile.TemporaryDirectory() as temp:
             self.assertIsNone(ap.generate_voiceover("Nội dung thử", Path(temp), None))
+
+    def test_text_card_uses_textfile_for_apostrophes_and_vietnamese(self):
+        with tempfile.TemporaryDirectory() as temp:
+            project = Path(temp)
+            with patch.object(ap.subprocess, "run") as run:
+                image = ap.render_text_card(
+                    "Quân đội nhân dân Việt Nam (QĐNDVN; tiếng Anh: Vietnam People's Army)",
+                    1, project, 5.0,
+                )
+            self.assertTrue(image.name.endswith(".png"))
+            command = run.call_args.args[0]
+            filter_arg = command[command.index("-vf") + 1]
+            self.assertIn("textfile=", filter_arg)
+            self.assertNotIn("Vietnam People's Army", filter_arg)
+            text_file = project / "assets" / "01.txt"
+            self.assertIn("Vietnam People's Army", text_file.read_text(encoding="utf-8"))
 
     def test_project_state_is_resumable(self):
         with tempfile.TemporaryDirectory() as temp:
