@@ -26,7 +26,7 @@ class AutoProductionTests(unittest.TestCase):
         self.assertIn("Bạn có biết", script["script"])
         self.assertIn("Theo phần giới thiệu", script["script"])
         self.assertEqual(script["language"], "vi")
-        self.assertIn("具体数字", script["hypothesis"])
+        self.assertIn("con số", script["hypothesis"])
         self.assertEqual(len(script["scenes"]), 4)
         self.assertTrue(all(scene["text"] for scene in script["scenes"]))
 
