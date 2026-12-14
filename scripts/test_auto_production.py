@@ -79,6 +79,33 @@ class AutoProductionTests(unittest.TestCase):
         })
         self.assertTrue(allowed)
 
+    def test_image_relevance_rejects_unrelated_bathroom_for_nha_trieu(self):
+        script = {"primary_person": "Nhà Triệu", "title": "Nhà Triệu"}
+        self.assertFalse(ap.image_matches_subject(
+            "Modern bathroom shower room interior", script
+        ))
+        self.assertTrue(ap.image_matches_subject(
+            "Ancient Nanyue kingdom and Zhao Tuo historical site", script
+        ))
+        self.assertTrue(ap.image_matches_subject(
+            "Di tích Nam Việt thời Triệu Đà", script
+        ))
+
+    def test_openverse_skips_unrelated_licensed_image(self):
+        response = {"results": [{
+            "title": "Modern bathroom shower",
+            "description": "Luxury bathroom interior",
+            "url": "https://example.org/bathroom.jpg",
+            "license": "by", "license_version": "4.0",
+        }]}
+        with patch.object(ap, "http_json", return_value=response):
+            with tempfile.TemporaryDirectory() as temp:
+                result = ap.openverse_image_for_scene(
+                    {"purpose": "bối cảnh"}, {"primary_person": "Nhà Triệu",
+                    "title": "Nhà Triệu"}, 1, Path(temp)
+                )
+        self.assertIsNone(result)
+
     def test_commons_search_retries_broader_subject_queries(self):
         with tempfile.TemporaryDirectory() as temp:
             with patch.object(ap, "http_json", return_value={}) as request:
