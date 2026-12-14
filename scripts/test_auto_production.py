@@ -91,6 +91,36 @@ class AutoProductionTests(unittest.TestCase):
             "Di tích Nam Việt thời Triệu Đà", script
         ))
 
+    def test_gemini_image_prompt_uses_scene_prompt_and_vertical_ratio(self):
+        import os
+        import json
+        from unittest.mock import patch
+        from urllib.request import Request
+        script = {"primary_person": "Nhà Triệu"}
+        scene = {"id": "S01", "purpose": "Triệu Đà bước vào triều",
+                 "text": "Nhà vua bước vào đại điện.",
+                 "image_prompt": "Triệu Đà trong đại điện cổ."}
+        fake = {"candidates": [{"content": {"parts": [
+            {"inlineData": {"mimeType": "image/png", "data": "aGVsbG8="}}
+        ]}}]}
+        captured = {}
+        class FakeResponse:
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+            def read(self): return json.dumps(fake).encode()
+        def fake_urlopen(req, timeout=0):
+            captured["url"] = req.full_url
+            captured["payload"] = json.loads(req.data)
+            return FakeResponse()
+        with tempfile.TemporaryDirectory() as temp, \\
+             patch.dict(os.environ, {"GEMINI_API_KEY": "test-key"}), \\
+             patch("urllib.request.urlopen", side_effect=fake_urlopen):
+            result = ap.generate_gemini_image(scene, script, 1, Path(temp))
+            self.assertTrue(Path(result["file"]).is_file())
+        self.assertIn("gemini-2.5-flash-image", captured["url"])
+        self.assertEqual(captured["payload"]["generationConfig"]["imageConfig"]["aspectRatio"], "9:16")
+        self.assertIn("Triệu Đà", captured["payload"]["contents"][0]["parts"][0]["text"])
+
     def test_scene_queries_are_distinct_for_nha_trieu(self):
         script = {"primary_person": "Nhà Triệu", "title": "Nhà Triệu"}
         queries = [ap.scene_image_queries(
