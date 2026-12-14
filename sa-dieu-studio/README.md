@@ -36,3 +36,6 @@ Mở tab **Ports**, đặt cổng 5173 thành **Public** nếu cần, rồi mở
 - MyMotionStudio chỉ là nguồn tham khảo cho composition/export; không kéo toàn bộ editor vào để tránh trùng engine.
 
 Kiểm tra LICENSE và NOTICE của từng nguồn, nhất là font, hình mẫu, âm thanh và asset; giấy phép code không tự cấp quyền cho mọi tài nguyên đi kèm.
+
+
+CI build workflow: `.github/workflows/sa-dieu-studio-build.yml` sẽ kiểm tra type và production build sau mỗi cập nhật thư mục này.
