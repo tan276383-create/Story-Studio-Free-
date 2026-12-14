@@ -97,7 +97,7 @@ def discover_online(limit: int = 12) -> list[dict]:
                 continue
             normalized_title = title.strip().casefold()
             # Avoid list/catalog pages: they produce generic scripts and poor image matches.
-            broad_markers = ("danh sách", "các triều đại", "danh sách các", "lịch sử việt nam",
+            broad_markers = ("danh sách", "triều đại", "danh sách các", "lịch sử việt nam",
                              "lịch sử", "việt nam", "các vua", "các đời vua")
             if normalized_title in {"lịch sử việt nam", "lịch sử", "việt nam"}:
                 continue
