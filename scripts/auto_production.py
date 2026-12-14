@@ -301,6 +301,8 @@ def run(args: argparse.Namespace) -> int:
         "completed_stages": [],
     })
     state["selected_topic"] = selected
+    state.pop("blocked_stage", None)
+    state.pop("blocked_reason", None)
     state["current_stage"] = "discover"
     update_state(project_dir, state)
 
