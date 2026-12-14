@@ -237,6 +237,25 @@ def build_script(record: dict) -> dict:
         "scenes": scenes,
     }
 
+def srt_timestamp(seconds: float) -> str:
+    milliseconds = round(seconds * 1000)
+    hours, remainder = divmod(milliseconds, 3_600_000)
+    minutes, remainder = divmod(remainder, 60_000)
+    whole_seconds, millis = divmod(remainder, 1000)
+    return f"{hours:02d}:{minutes:02d}:{whole_seconds:02d},{millis:03d}"
+
+
+def write_subtitles(scenes: list[dict]) -> str:
+    blocks = []
+    for index, scene in enumerate(scenes, start=1):
+        text = " ".join(str(scene.get("text", "")).split())
+        blocks.append(
+            f"{index}\\n{srt_timestamp(float(scene['start']))} --> "
+            f"{srt_timestamp(float(scene['end']))}\\n{text}"
+        )
+    return "\\n\\n".join(blocks) + "\\n"
+
+
 def write_prompts(project: dict) -> dict:
     script = project["script"]
     result = []
@@ -372,6 +391,14 @@ def run(args: argparse.Namespace) -> int:
 
     storyboard = write_prompts({"script": script})
     save_json(project_dir / "storyboard.json", storyboard)
+    (project_dir / "subtitles.srt").write_text(write_subtitles(storyboard["shots"]), encoding="utf-8")
+    (project_dir / "IMAGE_PROMPTS.md").write_text(
+        "\\n\\n".join(
+            f"## {shot['id']} — {shot['start']:.1f}s–{shot['end']:.1f}s\\n{shot['image_prompt']}"
+            for shot in storyboard["shots"]
+        ) + "\\n",
+        encoding="utf-8",
+    )
     (project_dir / "STORYBOARD.md").write_text(
         "\n".join([
             f"# {storyboard['title']}",
