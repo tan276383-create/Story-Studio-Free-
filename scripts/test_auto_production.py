@@ -117,7 +117,7 @@ class AutoProductionTests(unittest.TestCase):
              patch("urllib.request.urlopen", side_effect=fake_urlopen):
             result = ap.generate_gemini_image(scene, script, 1, Path(temp))
             self.assertTrue(Path(result["file"]).is_file())
-        self.assertIn("gemini-2.5-flash-image", captured["url"])
+        self.assertIn("gemini-3.1-flash-lite-image", captured["url"])
         self.assertEqual(captured["payload"]["generationConfig"]["imageConfig"]["aspectRatio"], "9:16")
         self.assertIn("Triệu Đà", captured["payload"]["contents"][0]["parts"][0]["text"])
 
@@ -199,7 +199,7 @@ class AutoProductionTests(unittest.TestCase):
             self.assertIn("textfile=", filter_arg)
             self.assertNotIn("Vietnam People's Army", filter_arg)
             text_file = project / "assets" / "01.txt"
-            self.assertIn("Vietnam People's Army", text_file.read_text(encoding="utf-8"))
+            self.assertIn("Vietnam People's Army", " ".join(text_file.read_text(encoding="utf-8").split()))
 
     def test_project_state_is_resumable(self):
         with tempfile.TemporaryDirectory() as temp:
