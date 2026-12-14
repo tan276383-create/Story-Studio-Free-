@@ -303,31 +303,154 @@ def render_text_card(text: str, index: int, project_dir: Path, duration: float) 
     return image
 
 
-def render_video(project_dir: Path, storyboard: dict, script_text: str) -> dict:
+
+def clean_metadata(value: object) -> str:
+    """Remove simple HTML wrappers from Commons metadata values."""
+    import re
+    from html import unescape
+    return " ".join(unescape(re.sub(r"<[^>]+>", " ", str(value or ""))).split())
+
+
+def reusable_commons_license(metadata: dict) -> tuple[bool, str]:
+    """Allow only clearly reusable, attribution-compatible, derivative-friendly licences."""
+    short = clean_metadata((metadata.get("LicenseShortName") or {}).get("value"))
+    terms = clean_metadata((metadata.get("UsageTerms") or {}).get("value"))
+    label = short or terms
+    upper = label.upper()
+    if any(marker in upper for marker in ("-NC", "NONCOMMERCIAL", "-ND", "NO DERIVATIVES")):
+        return False, label
+    allowed = ("CC0", "PUBLIC DOMAIN", "PD-", "CC BY", "CC-BY", "CC BY-SA", "CC-BY-SA")
+    return any(marker in upper for marker in allowed), label
+
+
+def commons_image_for_scene(scene: dict, script: dict, index: int, assets_dir: Path) -> dict | None:
+    """Find and download one Commons image only when reusable licence metadata is present."""
+    query = f"{script.get('primary_person') or script.get('title')} {scene.get('purpose', '')}"
+    params = urllib.parse.urlencode({
+        "action": "query", "generator": "search", "gsrsearch": query,
+        "gsrnamespace": "6", "gsrlimit": "8", "prop": "imageinfo",
+        "iiprop": "url|extmetadata", "iiurlwidth": "1600",
+        "iiextmetadatafilter": "LicenseShortName|UsageTerms|Artist|Credit|LicenseUrl|AttributionRequired|ImageDescription",
+        "format": "json",
+    })
+    data = http_json("https://commons.wikimedia.org/w/api.php?" + params)
+    pages = data.get("query", {}).get("pages", {})
+    for page in sorted(pages.values(), key=lambda item: item.get("index", 999)):
+        info = (page.get("imageinfo") or [{}])[0]
+        metadata = info.get("extmetadata") or {}
+        allowed, license_name = reusable_commons_license(metadata)
+        url = info.get("thumburl") or info.get("url")
+        if not allowed or not url:
+            continue
+        suffix = Path(urllib.parse.urlparse(url).path).suffix.lower()
+        if suffix not in {".jpg", ".jpeg", ".png", ".webp"}:
+            continue
+        request = urllib.request.Request(url, headers={"User-Agent": "Story-Studio-Free-Auto-Production/1.0"})
+        try:
+            with urllib.request.urlopen(request, timeout=30) as response:
+                if not response.headers.get("Content-Type", "").lower().startswith("image/"):
+                    continue
+                payload = response.read(8 * 1024 * 1024 + 1)
+            if len(payload) > 8 * 1024 * 1024 or not payload:
+                continue
+        except Exception:
+            continue
+        assets_dir.mkdir(parents=True, exist_ok=True)
+        filename = f"commons_{index:02d}{suffix}"
+        destination = assets_dir / filename
+        destination.write_bytes(payload)
+        def meta(key: str) -> str:
+            return clean_metadata((metadata.get(key) or {}).get("value"))
+        return {
+            "file": str(destination), "filename": filename, "title": page.get("title", ""),
+            "description_url": info.get("descriptionurl", ""),
+            "artist": meta("Artist") or meta("Credit") or "Không ghi rõ trong metadata",
+            "license": license_name, "license_url": meta("LicenseUrl"),
+            "description": meta("ImageDescription"),
+        }
+    return None
+
+
+def collect_commons_images(storyboard: dict, script: dict, project_dir: Path) -> tuple[dict, list[dict]]:
+    images = {}
+    credits = []
+    for index, shot in enumerate(storyboard["shots"], start=1):
+        try:
+            item = commons_image_for_scene(shot, script, index, project_dir / "assets")
+        except Exception:
+            item = None
+        if item:
+            images[shot["id"]] = item["file"]
+            credits.append(item)
+    lines = [
+        "# Ghi công ảnh Wikimedia Commons", "",
+        "Chỉ tải ảnh có metadata giấy phép thuộc nhóm CC BY, CC BY-SA, CC0 hoặc phạm vi công cộng. "
+        "Giữ phần ghi công này khi sử dụng hoặc đăng lại video.", "",
+    ]
+    for item in credits:
+        lines.extend([
+            f"## {item['filename']}", f"- Tệp: {item['title']}",
+            f"- Tác giả/ghi công: {item['artist']}", f"- Giấy phép: {item['license'] or 'Không rõ'}",
+            f"- Trang tệp: {item['description_url']}",
+            f"- Liên kết giấy phép: {item['license_url'] or 'Xem trang tệp'}", "",
+        ])
+    if not credits:
+        lines.append("Không tìm được ảnh Commons có metadata giấy phép phù hợp; video dùng thẻ chữ dự phòng.")
+    (project_dir / "IMAGE_CREDITS.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return images, credits
+
+
+def render_image_clip(image_path: Path, shot: dict, index: int, project_dir: Path, duration: float) -> Path:
+    ffmpeg = probe_tool("ffmpeg")
+    clip = project_dir / "clips" / f"{shot['id']}.mp4"
+    clip.parent.mkdir(parents=True, exist_ok=True)
+    caption = project_dir / "assets" / f"caption_{index:02d}.txt"
+    caption.write_text(" ".join(str(shot.get("text", "")).split())[:180], encoding="utf-8")
+    caption_path = ffmpeg_escape(str(caption.resolve()))
+    filters = (
+        "scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,"
+        "zoompan=z='min(zoom+0.0007,1.06)':d=90:s=1080x1920:fps=30,"
+        "drawbox=x=0:y=1450:w=1080:h=470:color=black@0.58:t=fill,"
+        f"drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf:"
+        f"textfile='{caption_path}':fontcolor=white:fontsize=42:"
+        "x=70:y=1500:line_spacing=12:borderw=2:bordercolor=black"
+    )
+    subprocess.run([
+        ffmpeg, "-v", "error", "-y", "-loop", "1", "-i", str(image_path),
+        "-t", f"{duration:.3f}", "-vf", filters, "-r", "30",
+        "-c:v", "libx264", "-pix_fmt", "yuv420p", "-an", str(clip),
+    ], check=True)
+    return clip
+
+def render_video(project_dir: Path, storyboard: dict, script_text: str, script: dict | None = None) -> dict:
     ffmpeg = probe_tool("ffmpeg")
     ffprobe = probe_tool("ffprobe")
     if not ffmpeg or not ffprobe:
         return {"status": "blocked", "reason": "ffmpeg or ffprobe unavailable"}
 
+    images, credits = collect_commons_images(storyboard, script or {}, project_dir)
     duration = sum(float(s["end"]) - float(s["start"]) for s in storyboard["shots"])
     clips = []
     concat = project_dir / "concat.txt"
     for index, shot in enumerate(storyboard["shots"], start=1):
-        card = render_text_card(shot["text"], index, project_dir, float(shot["end"]) - float(shot["start"]))
-        clip = project_dir / "clips" / f"{shot['id']}.mp4"
-        clip.parent.mkdir(parents=True, exist_ok=True)
         shot_duration = float(shot["end"]) - float(shot["start"])
-        command = [
-            ffmpeg, "-v", "error", "-y", "-loop", "1", "-i", str(card),
-            "-t", f"{shot_duration:.3f}", "-vf",
-            "scale=1080:1920,zoompan=z='min(zoom+0.0008,1.08)':d=90:s=1080x1920:fps=30,format=yuv420p",
-            "-r", "30", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-an", str(clip),
-        ]
-        subprocess.run(command, check=True)
+        image_path = images.get(shot["id"])
+        if image_path and Path(image_path).is_file():
+            clip = render_image_clip(Path(image_path), shot, index, project_dir, shot_duration)
+        else:
+            card = render_text_card(shot["text"], index, project_dir, shot_duration)
+            clip = project_dir / "clips" / f"{shot['id']}.mp4"
+            clip.parent.mkdir(parents=True, exist_ok=True)
+            command = [
+                ffmpeg, "-v", "error", "-y", "-loop", "1", "-i", str(card),
+                "-t", f"{shot_duration:.3f}", "-vf",
+                "scale=1080:1920,zoompan=z='min(zoom+0.0008,1.08)':d=90:s=1080x1920:fps=30,format=yuv420p",
+                "-r", "30", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-an", str(clip),
+            ]
+            subprocess.run(command, check=True)
         clips.append(clip)
     concat.write_text(
-        "".join(f"file '{clip.as_posix()}'\n" for clip in clips),
-        encoding="utf-8",
+        "".join(f"file '{clip.as_posix()}'\n" for clip in clips), encoding="utf-8"
     )
     final = project_dir / "final.mp4"
     subprocess.run([
@@ -335,16 +458,13 @@ def render_video(project_dir: Path, storyboard: dict, script_text: str) -> dict:
         "-i", str(concat), "-t", f"{duration:.3f}",
         "-c:v", "copy", "-movflags", "+faststart", str(final),
     ], check=True)
-    result = {
-        "status": "rendered",
-        "file": str(final),
-        "duration_seconds": duration,
-        "audio": "none",
-        "subtitles": "none",
-        "verification": "generated by local FFmpeg from text cards",
+    return {
+        "status": "rendered", "file": str(final), "duration_seconds": duration,
+        "audio": "none", "subtitles": "exported separately as subtitles.srt",
+        "visual_source": "Wikimedia Commons" if images else "text cards fallback",
+        "commons_images": len(images), "image_credits": str(project_dir / "IMAGE_CREDITS.md"),
+        "verification": "local FFmpeg render; image licences and attribution listed in IMAGE_CREDITS.md",
     }
-    return result
-
 
 def update_state(project_dir: Path, state: dict) -> None:
     state["updated_at"] = utc_stamp()
@@ -432,7 +552,7 @@ def run(args: argparse.Namespace) -> int:
     )
 
     if args.render:
-        render = render_video(project_dir, storyboard, script["script"])
+        render = render_video(project_dir, storyboard, script["script"], script)
         save_json(project_dir / "render.json", render)
         if render["status"] == "rendered":
             if "render" not in state["completed_stages"]:
