@@ -48,6 +48,23 @@ class AutoProductionTests(unittest.TestCase):
         self.assertIn("00:00:05,000 --> 00:00:13,000", srt)
         self.assertIn("Bối cảnh lịch sử", srt)
 
+    def test_commons_licence_filter_rejects_noncommercial_and_no_derivatives(self):
+        allowed, name = ap.reusable_commons_license({
+            "LicenseShortName": {"value": "CC BY-SA 4.0"}
+        })
+        self.assertTrue(allowed)
+        self.assertEqual(name, "CC BY-SA 4.0")
+        rejected, _ = ap.reusable_commons_license({
+            "LicenseShortName": {"value": "CC BY-NC-ND 4.0"}
+        })
+        self.assertFalse(rejected)
+
+    def test_commons_licence_filter_accepts_public_domain(self):
+        allowed, _ = ap.reusable_commons_license({
+            "LicenseShortName": {"value": "Public domain"}
+        })
+        self.assertTrue(allowed)
+
     def test_project_state_is_resumable(self):
         with tempfile.TemporaryDirectory() as temp:
             project = Path(temp)
