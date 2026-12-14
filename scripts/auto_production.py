@@ -434,13 +434,87 @@ def commons_image_for_scene(scene: dict, script: dict, index: int, assets_dir: P
                     return item
     return None
 
+def openverse_image_for_scene(scene: dict, script: dict, index: int, assets_dir: Path) -> dict | None:
+    """Fallback image search via Openverse, restricted to commercial-use/modification licences."""
+    subject = str(script.get("primary_person") or script.get("title") or "").strip()
+    queries = list(dict.fromkeys(q for q in (
+        subject,
+        f"{subject} historical photograph" if subject else "",
+        "Vietnam historical soldiers photograph" if "quân đội" in subject.casefold() else "",
+        "Vietnam historical archive photograph" if "quân đội" in subject.casefold() else "",
+    ) if q))
+    allowed_licenses = {"cc0", "pdm", "by", "by-sa"}
+    for query in queries:
+        params = urllib.parse.urlencode({
+            "q": query, "page_size": "20",
+            "license": "cc0,pdm,by,by-sa",
+            "license_type": "commercial,modification",
+            "filter_dead": "true", "mature": "false",
+        })
+        data = http_json("https://api.openverse.org/v1/images/?" + params)
+        for item in data.get("results", []):
+            license_code = str(item.get("license") or "").lower()
+            if license_code not in allowed_licenses:
+                continue
+            url = item.get("url") or item.get("thumbnail")
+            if not url or not str(url).startswith("https://"):
+                continue
+            request = urllib.request.Request(
+                url, headers={"User-Agent": "Story-Studio-Free-Auto-Production/1.0"}
+            )
+            try:
+                with urllib.request.urlopen(request, timeout=30) as response:
+                    content_type = response.headers.get("Content-Type", "").lower()
+                    if not content_type.startswith("image/"):
+                        continue
+                    payload = response.read(8 * 1024 * 1024 + 1)
+                if not payload or len(payload) > 8 * 1024 * 1024:
+                    continue
+            except Exception:
+                continue
+            suffix = Path(urllib.parse.urlparse(url).path).suffix.lower()
+            if suffix not in {".jpg", ".jpeg", ".png", ".webp"}:
+                suffix = {"image/jpeg": ".jpg", "image/png": ".png",
+                          "image/webp": ".webp"}.get(content_type.split(";")[0], ".jpg")
+            assets_dir.mkdir(parents=True, exist_ok=True)
+            filename = f"openverse_{index:02d}{suffix}"
+            destination = assets_dir / filename
+            destination.write_bytes(payload)
+            return {
+                "file": str(destination), "filename": filename,
+                "title": item.get("title") or "Không có tiêu đề",
+                "description_url": item.get("foreign_landing_url") or item.get("detail_url") or "",
+                "artist": item.get("creator") or "Không rõ tác giả",
+                "license": f"CC {license_code.upper()} {item.get('license_version') or ''}".strip(),
+                "license_url": item.get("license_url") or "",
+                "description": item.get("attribution") or "",
+                "search_query": query, "source": "Openverse",
+            }
+    return None
+
+
+def find_reusable_image(scene: dict, script: dict, index: int, assets_dir: Path) -> dict | None:
+    """Try Commons first, then Openverse if Commons has no suitable reusable result."""
+    try:
+        image = commons_image_for_scene(scene, script, index, assets_dir)
+    except Exception:
+        image = None
+    if image:
+        image["source"] = "Wikimedia Commons"
+        return image
+    try:
+        return openverse_image_for_scene(scene, script, index, assets_dir)
+    except Exception:
+        return None
+
+
 def collect_commons_images(storyboard: dict, script: dict, project_dir: Path) -> tuple[dict, list[dict]]:
     images = {}
     credits = []
     failures = []
     for index, shot in enumerate(storyboard["shots"], start=1):
         try:
-            item = commons_image_for_scene(shot, script, index, project_dir / "assets")
+            item = find_reusable_image(shot, script, index, project_dir / "assets")
         except Exception as exc:
             item = None
             failures.append(f"- {shot['id']}: lỗi truy vấn Wikimedia Commons: {type(exc).__name__}: {exc}")
@@ -453,13 +527,12 @@ def collect_commons_images(storyboard: dict, script: dict, project_dir: Path) ->
                 f"(chủ đề: {script.get('primary_person') or script.get('title') or 'không rõ'})."
             )
     lines = [
-        "# Ghi công ảnh Wikimedia Commons", "",
-        "Chỉ tải ảnh có metadata giấy phép thuộc nhóm CC BY, CC BY-SA, CC0 hoặc phạm vi công cộng. "
-        "Giữ phần ghi công này khi sử dụng hoặc đăng lại video.", "",
+        "# Ghi công hình ảnh", "",
+        "Ảnh được tìm từ Wikimedia Commons hoặc Openverse. Chỉ nhận giấy phép CC BY, CC BY-SA, CC0 hoặc phạm vi công cộng; Openverse lọc loại trừ NC/ND. Vẫn cần mở trang nguồn để kiểm tra điều kiện và ghi công trước khi đăng.", "",
     ]
     for item in credits:
         lines.extend([
-            f"## {item['filename']}", f"- Tệp: {item['title']}",
+            f"## {item['filename']}", f"- Nguồn tìm kiếm: {item.get('source', 'Wikimedia Commons')}", f"- Tệp: {item['title']}",
             f"- Tác giả/ghi công: {item['artist']}", f"- Giấy phép: {item['license'] or 'Không rõ'}",
             f"- Trang tệp: {item['description_url']}",
             f"- Liên kết giấy phép: {item['license_url'] or 'Xem trang tệp'}", "",
@@ -467,7 +540,7 @@ def collect_commons_images(storyboard: dict, script: dict, project_dir: Path) ->
     if failures:
         lines.extend(["## Cảnh chưa có ảnh", *failures, ""])
     if not credits:
-        lines.append("Không tìm được ảnh Commons có metadata giấy phép phù hợp; video dùng thẻ chữ dự phòng.")
+        lines.append("Không tìm được ảnh có giấy phép phù hợp từ Wikimedia Commons hoặc Openverse; video dùng thẻ chữ dự phòng.")
     (project_dir / "IMAGE_CREDITS.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
     return images, credits
 
