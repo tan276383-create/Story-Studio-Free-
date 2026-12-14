@@ -28,7 +28,7 @@ def _config() -> tuple[str, str, str]:
     # Use only the user's explicitly configured Gemini API project/key and model.
     # No paid-provider fallback is permitted. Gemini quota/rate-limit responses are
     # handled by _request() and pause the resumable pipeline without losing assets.
-    text_model = os.environ.get("GEMINI_TEXT_MODEL", "gemini-2.5-flash")
+    text_model = os.environ.get("GEMINI_TEXT_MODEL", "gemini-3.5-flash-lite")
     image_model = os.environ.get("GEMINI_IMAGE_MODEL", "gemini-3.1-flash-lite-image")
     return key, text_model, image_model
 
