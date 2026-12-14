@@ -54,4 +54,4 @@ Có thể thêm `--render` để dựng MP4 dọc 9:16 từ thẻ chữ bằng F
 bash scripts/auto-production.sh --render
 ```
 
-Lưu ý: bản hiện tại chưa tạo ảnh AI, giọng đọc hoặc phụ đề tự động. MP4 `--render` chỉ là video thẻ chữ, không phải video minh họa hoàn chỉnh. Không gọi API trả phí và không tự bật thanh toán. Kết quả nằm trong `projects/auto-production/<ngày>-<topic>/`, gồm kịch bản, storyboard, prompt ảnh, nguồn và trạng thái kiểm chứng. Wikipedia chỉ là điểm khởi đầu; trước khi đăng cần đối chiếu thêm tài liệu đáng tin cậy độc lập.
+Lưu ý: bản hiện tại chưa tạo ảnh AI, giọng đọc hoặc phụ đề tự động. MP4 `--render` chỉ là video thẻ chữ, không phải video minh họa hoàn chỉnh. Không gọi API trả phí và không tự bật thanh toán. Kết quả nằm trong `projects/auto-production/<ngày>-<topic>/`, gồm kịch bản, storyboard, tệp phụ đề SRT, prompt ảnh riêng, nguồn và trạng thái kiểm chứng. Wikipedia chỉ là điểm khởi đầu; trước khi đăng cần đối chiếu thêm tài liệu đáng tin cậy độc lập.
