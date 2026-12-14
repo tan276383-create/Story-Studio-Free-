@@ -27,7 +27,7 @@ if ! grep -q "mobile-overrides.css" "$MAIN"; then
 fi
 
 if ! grep -q 'manifest.webmanifest' "$APP/index.html"; then
-  sed -i 's#</head>#  <link rel="manifest" href="/manifest.webmanifest">\n  <meta name="theme-color" content="#111827">\n</head>#' "$APP/index.html"
+  sed -i 's@</head>@  <link rel="manifest" href="/manifest.webmanifest">\n  <meta name="theme-color" content="#111827">\n</head>@' "$APP/index.html"
 fi
 
 cd "$APP"
