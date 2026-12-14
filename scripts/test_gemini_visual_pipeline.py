@@ -27,11 +27,16 @@ class GeminiVisualPipelineTests(unittest.TestCase):
         ]}}]}
         self.assertEqual(gp._image_part(result), (b"image-bytes", "image/png"))
 
-    def test_text_request_does_not_require_paid_opt_in_to_parse(self):
-        with patch.dict("os.environ", {"GEMINI_API_KEY": "key"}, clear=True):
-            with self.assertRaises(gp.GeminiPaused) as raised:
-                gp._config()
-        self.assertIn("khóa an toàn", str(raised.exception))
+    def test_config_uses_existing_gemini_key_without_artificial_paid_gate(self):
+        with patch.dict("os.environ", {
+            "GEMINI_API_KEY": "user-key",
+            "GEMINI_TEXT_MODEL": "gemini-2.5-flash",
+            "GEMINI_IMAGE_MODEL": "gemini-3.1-flash-lite-image",
+        }, clear=True):
+            key, text_model, image_model = gp._config()
+        self.assertEqual(key, "user-key")
+        self.assertEqual(text_model, "gemini-2.5-flash")
+        self.assertEqual(image_model, "gemini-3.1-flash-lite-image")
 
     def test_completed_image_is_reused_without_another_api_call(self):
         with tempfile.TemporaryDirectory() as temp:
