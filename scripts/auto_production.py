@@ -160,8 +160,7 @@ def verify_candidates(candidates: list[dict]) -> list[dict]:
         people = candidate.get("people") or []
         primary = people[0] if people else candidate["title"]
         try:
-            language = "vi" if str(candidate.get("id", "")).startswith("viwiki-") else "zh"
-            result = wikipedia_extract(primary, language=language)
+            result = wikipedia_extract(primary, language="vi")
         except Exception as exc:
             result = {"status": "network-error", "title": primary, "error": str(exc)}
         candidate["verification"] = result
