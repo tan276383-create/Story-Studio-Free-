@@ -483,13 +483,36 @@ def commons_image_for_scene(scene: dict, script: dict, index: int, assets_dir: P
                     return item
     return None
 
-def openverse_image_for_scene(scene: dict, script: dict, index: int, assets_dir: Path) -> dict | None:
-    """Fallback image search via Openverse, restricted to commercial-use/modification licences."""
+def scene_image_queries(scene: dict, script: dict) -> list[str]:
+    """Return subject-specific, scene-specific searches instead of repeating one query."""
     subject = str(script.get("primary_person") or script.get("title") or "").strip()
-    queries = list(dict.fromkeys(q for q in (
-        *image_subject_terms(script),
-        f"{subject} historical photograph" if subject else "",
-    ) if q))
+    normalized = normalize_image_text(subject)
+    scene_id = str(scene.get("id") or "")
+    specialized = {
+        "nha trieu": {
+            "S01": ["Zhao Tuo portrait", "Triệu Đà portrait"],
+            "S02": ["Nanyue kingdom ancient map", "Nam Việt cổ bản đồ"],
+            "S03": ["Nanyue tomb artifacts museum", "Nanyue archaeological artifacts"],
+            "S04": ["Nanyue palace archaeological site", "Nanyue historical relics"],
+        },
+        "quan doi nhan dan viet nam": {
+            "S01": ["Vietnam People's Army historical soldiers"],
+            "S02": ["Vietnam military history archive"],
+            "S03": ["Vietnam People's Army historical battle archive"],
+            "S04": ["Vietnam military memorial historical"],
+        },
+    }
+    queries = specialized.get(normalized, {}).get(scene_id, [])
+    queries += [f"{subject} {scene.get('purpose', '')}".strip(), subject]
+    return list(dict.fromkeys(q for q in queries if q))
+
+
+def openverse_image_for_scene(scene: dict, script: dict, index: int, assets_dir: Path,
+                              used_image_ids: set[str] | None = None) -> dict | None:
+    """Search scene-specific licensed images and skip any asset already used in this video."""
+    subject = str(script.get("primary_person") or script.get("title") or "").strip()
+    queries = scene_image_queries(scene, script)
+    used_image_ids = used_image_ids if used_image_ids is not None else set()
     allowed_licenses = {"cc0", "pdm", "by", "by-sa"}
     for query in queries:
         params = urllib.parse.urlencode({
@@ -501,8 +524,11 @@ def openverse_image_for_scene(scene: dict, script: dict, index: int, assets_dir:
         data = http_json("https://api.openverse.org/v1/images/?" + params)
         for item in data.get("results", []):
             descriptive_text = " ".join(str(item.get(key) or "") for key in
-                                        ("title", "description", "attribution", "creator"))
+                                        ("title", "description"))
             if not image_matches_subject(descriptive_text, script):
+                continue
+            image_id = str(item.get("id") or item.get("foreign_landing_url") or item.get("url") or "")
+            if not image_id or image_id in used_image_ids:
                 continue
             license_code = str(item.get("license") or "").lower()
             if license_code not in allowed_licenses:
@@ -539,12 +565,13 @@ def openverse_image_for_scene(scene: dict, script: dict, index: int, assets_dir:
                 "license": f"CC {license_code.upper()} {item.get('license_version') or ''}".strip(),
                 "license_url": item.get("license_url") or "",
                 "description": item.get("attribution") or "",
-                "search_query": query, "source": "Openverse",
+                "search_query": query, "source": "Openverse", "image_id": image_id,
             }
     return None
 
 
-def find_reusable_image(scene: dict, script: dict, index: int, assets_dir: Path) -> dict | None:
+def find_reusable_image(scene: dict, script: dict, index: int, assets_dir: Path,
+                        used_image_ids: set[str] | None = None) -> dict | None:
     """Try Commons first, then Openverse if Commons has no suitable reusable result."""
     try:
         image = commons_image_for_scene(scene, script, index, assets_dir)
@@ -554,7 +581,7 @@ def find_reusable_image(scene: dict, script: dict, index: int, assets_dir: Path)
         image["source"] = "Wikimedia Commons"
         return image
     try:
-        return openverse_image_for_scene(scene, script, index, assets_dir)
+        return openverse_image_for_scene(scene, script, index, assets_dir, used_image_ids)
     except Exception:
         return None
 
@@ -563,12 +590,19 @@ def collect_commons_images(storyboard: dict, script: dict, project_dir: Path) ->
     images = {}
     credits = []
     failures = []
+    used_image_ids: set[str] = set()
     for index, shot in enumerate(storyboard["shots"], start=1):
         try:
-            item = find_reusable_image(shot, script, index, project_dir / "assets")
+            item = find_reusable_image(shot, script, index, project_dir / "assets", used_image_ids)
         except Exception as exc:
             item = None
             failures.append(f"- {shot['id']}: lỗi truy vấn Wikimedia Commons: {type(exc).__name__}: {exc}")
+        if item:
+            unique_id = str(item.get("image_id") or item.get("description_url") or item.get("file"))
+            if unique_id in used_image_ids:
+                item = None
+            else:
+                used_image_ids.add(unique_id)
         if item:
             images[shot["id"]] = item["file"]
             credits.append(item)
