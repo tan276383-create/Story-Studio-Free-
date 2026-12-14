@@ -671,6 +671,9 @@ def find_reusable_image(scene: dict, script: dict, index: int, assets_dir: Path,
 
 
 def collect_commons_images(storyboard: dict, script: dict, project_dir: Path) -> tuple[dict, list[dict]]:
+    import os
+
+    gemini_configured = bool(os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY"))
     images = {}
     credits = []
     failures = []
@@ -678,7 +681,9 @@ def collect_commons_images(storyboard: dict, script: dict, project_dir: Path) ->
     for index, shot in enumerate(storyboard["shots"], start=1):
         try:
             item = generate_gemini_image(shot, script, index, project_dir / "assets")
-            if item is None:
+            # When a Gemini key is configured, never silently replace a failed
+            # generated illustration with unrelated stock/licensed photography.
+            if item is None and not gemini_configured:
                 item = find_reusable_image(shot, script, index, project_dir / "assets", used_image_ids)
         except Exception as exc:
             item = None
@@ -693,13 +698,16 @@ def collect_commons_images(storyboard: dict, script: dict, project_dir: Path) ->
             images[shot["id"]] = item["file"]
             credits.append(item)
         else:
-            failures.append(
-                f"- {shot['id']}: không tìm được ảnh có giấy phép phù hợp "
-                f"(chủ đề: {script.get('primary_person') or script.get('title') or 'không rõ'})."
+            reason = (
+                "Gemini không tạo được ảnh; kiểm tra model, hạn mức và trạng thái API key."
+                if gemini_configured else
+                "Chưa cấu hình Gemini API key và không tìm được ảnh có giấy phép phù hợp."
             )
+            failures.append(f"- {shot['id']}: {reason}")
     lines = [
         "# Ghi công hình ảnh", "",
-        "Ảnh được tìm từ Wikimedia Commons hoặc Openverse. Chỉ nhận giấy phép CC BY, CC BY-SA, CC0 hoặc phạm vi công cộng; Openverse lọc loại trừ NC/ND. Vẫn cần mở trang nguồn để kiểm tra điều kiện và ghi công trước khi đăng.", "",
+        ("Minh họa được tạo bằng Gemini API." if gemini_configured else
+         "Chưa cấu hình Gemini API; ảnh dự phòng có thể đến từ Wikimedia Commons/Openverse và cần kiểm tra giấy phép trước khi đăng."), "",
     ]
     for item in credits:
         lines.extend([
