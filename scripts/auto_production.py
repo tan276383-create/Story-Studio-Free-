@@ -285,7 +285,11 @@ def update_state(project_dir: Path, state: dict) -> None:
 def run(args: argparse.Namespace) -> int:
     output_root = args.output_root.resolve()
     candidates = discover(args.limit)
-    candidates = verify_candidates(candidates) if not args.offline else candidates
+    if args.offline:
+        for candidate in candidates:
+            candidate["verification"] = {"status": "not_checked", "reason": "offline mode"}
+    else:
+        candidates = verify_candidates(candidates)
     selected = choose_candidate(candidates)
     project_dir = output_root / f"{utc_stamp()[:10]}-{safe_project_name(selected['id'])}"
     project_dir.mkdir(parents=True, exist_ok=True)
@@ -301,13 +305,17 @@ def run(args: argparse.Namespace) -> int:
     update_state(project_dir, state)
 
     save_json(project_dir / "candidates.json", {"candidates": candidates})
-    state["completed_stages"].append("discover")
+    if "discover" not in state["completed_stages"]:
+        state["completed_stages"].append("discover")
+    verification_ok = selected.get("verification", {}).get("status") == "available"
+    if verification_ok and "verify" not in state["completed_stages"]:
+        state["completed_stages"].append("verify")
 
     script = build_script(selected)
     save_json(project_dir / "script.json", script)
     (project_dir / "script.txt").write_text(script["script"] + "\n", encoding="utf-8")
-    state["completed_stages"].append("verify")
-    state["completed_stages"].append("write")
+    if "write" not in state["completed_stages"]:
+        state["completed_stages"].append("write")
     update_state(project_dir, state)
 
     storyboard = write_prompts({"script": script})
@@ -324,7 +332,8 @@ def run(args: argparse.Namespace) -> int:
         ]),
         encoding="utf-8",
     )
-    state["completed_stages"].append("storyboard")
+    if "storyboard" not in state["completed_stages"]:
+        state["completed_stages"].append("storyboard")
     update_state(project_dir, state)
 
     sources = script["sources"]
@@ -347,13 +356,28 @@ def run(args: argparse.Namespace) -> int:
         render = render_video(project_dir, storyboard, script["script"])
         save_json(project_dir / "render.json", render)
         if render["status"] == "rendered":
-            state["completed_stages"].append("render")
+            if "render" not in state["completed_stages"]:
+                state["completed_stages"].append("render")
         else:
             state["blocked_stage"] = "render"
+            state["blocked_reason"] = render.get("reason", "render failed")
     else:
         state["blocked_stage"] = "render"
         state["blocked_reason"] = "FFmpeg rendering was not requested"
-    state["current_stage"] = "complete" if "render" in state["completed_stages"] else "blocked"
+
+    if not verification_ok:
+        state["verification_status"] = selected.get("verification", {}).get("status", "not_checked")
+        state["verification_warning"] = (
+            "Historical source verification was not completed; treat the script as a draft."
+        )
+        if state.get("blocked_stage") is None or state.get("blocked_stage") == "render":
+            state["blocked_stage"] = "verify"
+            state["blocked_reason"] = state["verification_warning"]
+    else:
+        state["verification_status"] = "available"
+    state["current_stage"] = (
+        "complete" if "render" in state["completed_stages"] and verification_ok else "blocked"
+    )
     update_state(project_dir, state)
 
     print(json.dumps({
