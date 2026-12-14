@@ -56,7 +56,7 @@ Mặc định hệ thống dựng MP4 dọc 9:16 bằng FFmpeg sau khi hoàn t�
 4. Đính kèm các ảnh tham chiếu đó khi sinh ảnh riêng cho từng cảnh vào `assets/scenes/`, giữ nhất quán khuôn mặt, trang phục, đạo cụ và mỹ thuật.
 5. Chỉ khi đủ ảnh cho toàn bộ cảnh mới chuyển sang dựng MP4. Nếu API lỗi hoặc hết quota, quy trình dừng và giữ lại các ảnh đã hoàn tất; chạy lại sau để tiếp tục. Không thay ảnh Gemini bằng ảnh stock hoặc thẻ chữ.
 
-Cấu hình Gemini bằng Codespaces Secret `GEMINI_API_KEY` (không ghi key vào Git hoặc gửi trong chat). Có thể chọn `GEMINI_TEXT_MODEL` và `GEMINI_IMAGE_MODEL` qua biến môi trường. Mặc định API ảnh vẫn bị khóa an toàn: cần đặt `GEMINI_ALLOW_PAID_IMAGE_API=1` sau khi tự kiểm tra trang AI Studio rằng model/project đang có quota miễn phí phù hợp và không phát sinh thanh toán. API key không tự bảo đảm model có free tier; mã nguồn không thể ép nhà cung cấp chỉ trừ quota miễn phí.
+Cấu hình Gemini bằng Codespaces Secret `GEMINI_API_KEY` (không ghi key vào Git hoặc gửi trong chat). Có thể chọn `GEMINI_TEXT_MODEL` và `GEMINI_IMAGE_MODEL` qua biến môi trường. Pipeline dùng đúng key và model bạn cấu hình trong Google AI Studio; không tự chuyển sang nhà cung cấp/model trả phí khác. Khi Gemini trả về lỗi quota hoặc giới hạn tốc độ, pipeline dừng an toàn, giữ ảnh đã tạo và có thể chạy lại để tiếp tục khi quota được cấp lại. Chi phí/quota thực tế do Google áp dụng cho project gắn với API key.
 
 Các ảnh tham chiếu và ảnh cảnh được lưu riêng trong dự án; `IMAGE_CREDITS.md` ghi nguồn tạo ảnh. Không cấu hình Gemini thì pipeline sẽ báo thiếu cấu hình và dừng, không quay lại Wikimedia/Openverse.
 
