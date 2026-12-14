@@ -1,0 +1,34 @@
+name: Sa Dieu Studio build check
+on:
+  push:
+    branches: [sa-dieu-studio-integration]
+    paths:
+      - "sa-dieu-studio/**"
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Fetch upstream animation editor
+        run: git clone --depth 1 https://github.com/wormsun/FunnyAnimationAssitant.git sa-dieu-studio/app
+      - name: Apply Android/PWA layer
+        run: |
+          cp sa-dieu-studio/mobile-overrides.css sa-dieu-studio/app/src/mobile-overrides.css
+          cp sa-dieu-studio/pwa-register.ts sa-dieu-studio/app/src/pwa-register.ts
+          cp sa-dieu-studio/manifest.webmanifest sa-dieu-studio/app/public/manifest.webmanifest
+          cp sa-dieu-studio/sw.js sa-dieu-studio/app/public/sw.js
+          printf "\nimport './mobile-overrides.css'\nimport './pwa-register'\n" >> sa-dieu-studio/app/src/main.ts
+          sed -i 's@</head>@  <link rel="manifest" href="/manifest.webmanifest">\\n  <meta name="theme-color" content="#111827">\\n</head>@' sa-dieu-studio/app/index.html
+      - name: Install dependencies
+        working-directory: sa-dieu-studio/app
+        run: npm install
+      - name: Type-check
+        working-directory: sa-dieu-studio/app
+        run: npm run typecheck
+      - name: Production build
+        working-directory: sa-dieu-studio/app
+        run: npx vite build
