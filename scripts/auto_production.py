@@ -393,10 +393,10 @@ def run(args: argparse.Namespace) -> int:
     save_json(project_dir / "storyboard.json", storyboard)
     (project_dir / "subtitles.srt").write_text(write_subtitles(storyboard["shots"]), encoding="utf-8")
     (project_dir / "IMAGE_PROMPTS.md").write_text(
-        "\\n\\n".join(
-            f"## {shot['id']} — {shot['start']:.1f}s–{shot['end']:.1f}s\\n{shot['image_prompt']}"
+        "\n\n".join(
+            f"## {shot['id']} — {shot['start']:.1f}s–{shot['end']:.1f}s\n{shot['image_prompt']}"
             for shot in storyboard["shots"]
-        ) + "\\n",
+        ) + "\n",
         encoding="utf-8",
     )
     (project_dir / "STORYBOARD.md").write_text(
