@@ -383,7 +383,17 @@ def generate_gemini_image(scene: dict, script: dict, index: int, assets_dir: Pat
     api_key = os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY")
     if not api_key:
         return None
-    model = os.environ.get("GEMINI_IMAGE_MODEL", "gemini-2.5-flash-image")
+    # Google currently lists Gemini image-generation API models without a
+    # standard free tier. Require an explicit opt-in before any potentially
+    # billable image request can leave this workspace.
+    if os.environ.get("GEMINI_ALLOW_PAID_IMAGE_API") != "1":
+        print(
+            "Gemini image API is disabled to prevent unexpected charges. "
+            "Set GEMINI_ALLOW_PAID_IMAGE_API=1 only after confirming billing and quota.",
+            file=sys.stderr,
+        )
+        return None
+    model = os.environ.get("GEMINI_IMAGE_MODEL", "gemini-3.1-flash-lite-image")
     prompt = str(scene.get("image_prompt") or "").strip()
     if not prompt:
         prompt = (
