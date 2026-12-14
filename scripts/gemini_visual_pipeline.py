@@ -43,12 +43,12 @@ def _request(model: str, key: str, parts: list[dict], modalities: list[str],
         + urllib.parse.quote(model, safe="-._")
         + ":generateContent?key=" + urllib.parse.quote(key, safe="")
     )
+    generation = {"responseModalities": modalities}
+    if "IMAGE" in modalities:
+        generation["imageConfig"] = {"aspectRatio": "9:16"}
     body = {
         "contents": [{"role": "user", "parts": parts}],
-        "generationConfig": {
-            "responseModalities": modalities,
-            "imageConfig": {"aspectRatio": "9:16"},
-        },
+        "generationConfig": generation,
     }
     request = urllib.request.Request(
         url, data=json.dumps(body, ensure_ascii=False).encode("utf-8"),
