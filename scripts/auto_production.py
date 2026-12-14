@@ -95,6 +95,8 @@ def discover_online(limit: int = 12) -> list[dict]:
             title = item.get("title")
             if not title or title in found:
                 continue
+            if title.strip().casefold() in {"lịch sử việt nam", "lịch sử", "việt nam"}:
+                continue
             found[title] = {
                 "id": "viwiki-" + hashlib.sha1(title.encode("utf-8")).hexdigest()[:10],
                 "title": title,
@@ -105,7 +107,7 @@ def discover_online(limit: int = 12) -> list[dict]:
                 "fact_status": "chưa kiểm chứng độc lập",
                 "risk": "Wikipedia là nguồn khởi đầu; cần đối chiếu tài liệu chuyên khảo",
                 "metrics": {},
-                "score": 1.0,
+                "score": 50.0,
                 "clean_path": None,
                 "verification": {"status": "pending"},
             }
