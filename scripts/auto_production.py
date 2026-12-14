@@ -655,8 +655,15 @@ def render_video(project_dir: Path, storyboard: dict, script_text: str, script: 
         "audio": str(audio_path) if audio_path else "unavailable; video rendered silently",
         "voice": voice if audio_path else None,
         "subtitles": "SRT exported and synced to narration" if audio_path else "SRT exported separately",
-        "visual_source": "Wikimedia Commons" if images else "text cards fallback",
-        "commons_images": len(images), "image_credits": str(project_dir / "IMAGE_CREDITS.md"),
+        "visual_source": (
+            "Wikimedia Commons + Openverse" if
+            {item.get("source") for item in credits} == {"Wikimedia Commons", "Openverse"}
+            else next(iter({item.get("source") for item in credits}), "text cards fallback")
+        ),
+        "commons_images": sum(1 for item in credits if item.get("source") == "Wikimedia Commons"),
+        "reusable_images": len(images),
+        "image_sources": sorted({item.get("source", "Wikimedia Commons") for item in credits}),
+        "image_credits": str(project_dir / "IMAGE_CREDITS.md"),
         "verification": "local FFmpeg render; image licences and attribution listed in IMAGE_CREDITS.md",
     }
 
@@ -783,6 +790,8 @@ def run(args: argparse.Namespace) -> int:
         "render_diagnostics": {
             "visual_source": load_json(project_dir / "render.json").get("visual_source"),
             "commons_images": load_json(project_dir / "render.json").get("commons_images", 0),
+            "reusable_images": load_json(project_dir / "render.json").get("reusable_images", 0),
+            "image_sources": load_json(project_dir / "render.json").get("image_sources", []),
             "audio": load_json(project_dir / "render.json").get("audio"),
             "duration_seconds": load_json(project_dir / "render.json").get("duration_seconds"),
         } if (project_dir / "render.json").is_file() else None,
