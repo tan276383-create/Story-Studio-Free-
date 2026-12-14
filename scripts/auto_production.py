@@ -725,57 +725,17 @@ def find_reusable_image(scene: dict, script: dict, index: int, assets_dir: Path,
 
 
 def collect_commons_images(storyboard: dict, script: dict, project_dir: Path) -> tuple[dict, list[dict]]:
-    import os
-
-    gemini_configured = bool(os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY"))
-    images = {}
-    credits = []
-    failures = []
-    used_image_ids: set[str] = set()
-    for index, shot in enumerate(storyboard["shots"], start=1):
-        try:
-            item = generate_gemini_image(shot, script, index, project_dir / "assets")
-            # When a Gemini key is configured, never silently replace a failed
-            # generated illustration with unrelated stock/licensed photography.
-            if item is None and not gemini_configured:
-                item = find_reusable_image(shot, script, index, project_dir / "assets", used_image_ids)
-        except Exception as exc:
-            item = None
-            failures.append(f"- {shot['id']}: lỗi tạo hình Gemini: {type(exc).__name__}: {exc}")
-        if item:
-            unique_id = str(item.get("image_id") or item.get("description_url") or item.get("file"))
-            if unique_id in used_image_ids:
-                item = None
-            else:
-                used_image_ids.add(unique_id)
-        if item:
-            images[shot["id"]] = item["file"]
-            credits.append(item)
-        else:
-            reason = (
-                "Gemini không tạo được ảnh; kiểm tra model, hạn mức và trạng thái API key."
-                if gemini_configured else
-                "Chưa cấu hình Gemini API key và không tìm được ảnh có giấy phép phù hợp."
-            )
-            failures.append(f"- {shot['id']}: {reason}")
-    lines = [
-        "# Ghi công hình ảnh", "",
-        ("Minh họa được tạo bằng Gemini API." if gemini_configured else
-         "Chưa cấu hình Gemini API; ảnh dự phòng có thể đến từ Wikimedia Commons/Openverse và cần kiểm tra giấy phép trước khi đăng."), "",
-    ]
-    for item in credits:
-        lines.extend([
-            f"## {item['filename']}", f"- Nguồn tìm kiếm: {item.get('source', 'Wikimedia Commons')}", f"- Tệp: {item['title']}",
-            f"- Tác giả/ghi công: {item['artist']}", f"- Giấy phép: {item['license'] or 'Không rõ'}",
-            f"- Trang tệp: {item['description_url']}",
-            f"- Liên kết giấy phép: {item['license_url'] or 'Xem trang tệp'}", "",
-        ])
-    if failures:
-        lines.extend(["## Cảnh chưa có ảnh", *failures, ""])
-    if not credits:
-        lines.append("Không tìm được ảnh có giấy phép phù hợp từ Wikimedia Commons hoặc Openverse; video dùng thẻ chữ dự phòng.")
-    (project_dir / "IMAGE_CREDITS.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
-    return images, credits
+    """Use Gemini visual-bible pipeline only; never substitute stock imagery."""
+    from gemini_visual_pipeline import GeminiPaused, collect_images
+    try:
+        return collect_images(storyboard, script, project_dir)
+    except GeminiPaused as exc:
+        (project_dir / "IMAGE_CREDITS.md").write_text(
+            "# Tạm dừng tạo hình\\n\\n" + str(exc) +
+            "\\n\\nCác ảnh đã tạo ở những bước trước được giữ lại để tiếp tục lần chạy sau.\\n",
+            encoding="utf-8",
+        )
+        raise
 
 
 def render_image_clip(image_path: Path, shot: dict, index: int, project_dir: Path, duration: float) -> Path:
