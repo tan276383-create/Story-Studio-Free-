@@ -50,7 +50,7 @@ def http_json(url: str, timeout: int = 20) -> dict:
         return json.loads(response.read().decode("utf-8"))
 
 
-def wikipedia_extract(title: str) -> dict:
+def wikipedia_extract(title: str, language: str = "vi") -> dict:
     params = urllib.parse.urlencode({
         "action": "query",
         "prop": "extracts|pageimages",
@@ -61,20 +61,60 @@ def wikipedia_extract(title: str) -> dict:
         "pithumbsize": "800",
         "redirects": "1",
     })
-    data = http_json("https://zh.wikipedia.org/w/api.php?" + params)
+    base = f"https://{language}.wikipedia.org"
+    data = http_json(base + "/w/api.php?" + params)
     pages = data.get("query", {}).get("pages", {})
     page = next(iter(pages.values()), {})
     if not page or page.get("missing"):
         return {"status": "missing", "title": title}
     return {
-        "status": "available",
+        "status": "available" if page.get("extract") else "empty",
         "title": page.get("title", title),
         "extract": page.get("extract", ""),
         "thumbnail": page.get("thumbnail", {}).get("source"),
-        "url": f"https://zh.wikipedia.org/wiki/{urllib.parse.quote(page.get('title', title), safe='')}",
+        "url": f"{base}/wiki/{urllib.parse.quote(page.get('title', title), safe='')}",
     }
 
 
+def discover_online(limit: int = 12) -> list[dict]:
+    """Discover fresh Vietnamese-history candidates from Vietnamese Wikipedia search."""
+    queries = [
+        "nhân vật lịch sử Việt Nam",
+        "lịch sử Việt Nam triều đại",
+        "khởi nghĩa Việt Nam",
+        "trận đánh lịch sử Việt Nam",
+    ]
+    found = {}
+    for query in queries:
+        params = urllib.parse.urlencode({
+            "action": "query", "list": "search", "srsearch": query,
+            "srnamespace": "0", "srlimit": str(max(limit, 5)), "format": "json",
+        })
+        data = http_json("https://vi.wikipedia.org/w/api.php?" + params)
+        for item in data.get("query", {}).get("search", []):
+            title = item.get("title")
+            if not title or title in found:
+                continue
+            found[title] = {
+                "id": "viwiki-" + hashlib.sha1(title.encode("utf-8")).hexdigest()[:10],
+                "title": title,
+                "people": [title],
+                "era": "Cần xác định và đối chiếu từ nguồn",
+                "conflict": "Lựa chọn, bối cảnh và hệ quả lịch sử",
+                "source_class": "bách khoa toàn thư trực tuyến",
+                "fact_status": "chưa kiểm chứng độc lập",
+                "risk": "Wikipedia là nguồn khởi đầu; cần đối chiếu tài liệu chuyên khảo",
+                "metrics": {},
+                "score": 1.0,
+                "clean_path": None,
+                "verification": {"status": "pending"},
+            }
+            if len(found) >= limit:
+                return list(found.values())
+    return list(found.values())
+
+
+# Online discovery is combined with the curated corpus when network access is available.
 def candidate_score(record: dict) -> float:
     metrics = record.get("metrics") or {}
     popularity = sum(
@@ -87,33 +127,40 @@ def candidate_score(record: dict) -> float:
     return math.log10(popularity + 100) * risk_penalty * source_penalty + people_bonus
 
 
-def discover(limit: int = 8) -> list[dict]:
-    records = json.loads(CATALOG.read_text(encoding="utf-8"))
+def discover(limit: int = 8, online: bool = False) -> list[dict]:
+    records = []
+    if CATALOG.is_file():
+        records = json.loads(CATALOG.read_text(encoding="utf-8"))
     ranked = sorted(records, key=lambda r: (-candidate_score(r), r["id"]))
-    return [
+    curated = [
         {
-            "id": r["id"],
-            "title": r["title"],
-            "people": r.get("people", []),
-            "era": r.get("era"),
-            "conflict": r.get("conflict"),
-            "source_class": r.get("source_class"),
-            "fact_status": r.get("fact_status"),
-            "risk": r.get("risk"),
-            "metrics": r.get("metrics"),
-            "score": round(candidate_score(r), 3),
-            "clean_path": r.get("clean_path"),
+            "id": r["id"], "title": r["title"], "people": r.get("people", []),
+            "era": r.get("era"), "conflict": r.get("conflict"),
+            "source_class": r.get("source_class"), "fact_status": r.get("fact_status"),
+            "risk": r.get("risk"), "metrics": r.get("metrics"),
+            "score": round(candidate_score(r), 3), "clean_path": r.get("clean_path"),
         }
         for r in ranked[:limit]
     ]
-
+    if online:
+        try:
+            fresh = discover_online(limit)
+            seen = {item["title"].casefold() for item in curated}
+            curated.extend(item for item in fresh if item["title"].casefold() not in seen)
+        except Exception as exc:
+            if not curated:
+                raise RuntimeError(f"Không tìm được chủ đề trực tuyến và không có catalog dự phòng: {exc}") from exc
+    if not curated:
+        raise RuntimeError("Không có chủ đề. Hãy cài Story Studio hoặc bật kết nối mạng để tìm chủ đề.")
+    return curated[:limit]
 
 def verify_candidates(candidates: list[dict]) -> list[dict]:
     for candidate in candidates:
         people = candidate.get("people") or []
         primary = people[0] if people else candidate["title"]
         try:
-            result = wikipedia_extract(primary)
+            language = "vi" if str(candidate.get("id", "")).startswith("viwiki-") else "zh"
+            result = wikipedia_extract(primary, language=language)
         except Exception as exc:
             result = {"status": "network-error", "title": primary, "error": str(exc)}
         candidate["verification"] = result
@@ -141,53 +188,49 @@ def choose_candidate(candidates: list[dict]) -> dict:
 def build_script(record: dict) -> dict:
     people = record.get("people") or []
     primary = people[0] if people else record["title"]
-    era = record.get("era") or "历史时期待核查"
-    conflict = record.get("conflict") or "人物抉择与时代后果"
+    era = record.get("era") or "niên đại cần kiểm chứng"
+    conflict = record.get("conflict") or "lựa chọn của nhân vật và hệ quả lịch sử"
     verification = record.get("verification") or {}
-    extract = verification.get("extract", "")
-    safe_extract = " ".join(extract.split())[:360] if extract else ""
-    hook = f"今天聊一个容易被低估的人：{primary}。"
-    if era:
-        hook += f"他的故事发生在{era}，而真正值得追问的不是名声，而是“{conflict}”。"
-    body = (
-        f"许多评价只抓住一个标签，却忽略了时代条件。"
-        f"围绕{primary}展开时，要先区分有可靠记载的事实、后世解读和民间传说。"
+    extract = " ".join((verification.get("extract") or "").split())[:650]
+    source_url = verification.get("url")
+    if verification.get("status") != "available" or not extract:
+        raise RuntimeError("Không có trích đoạn nguồn đã truy xuất; từ chối viết kịch bản như thể sự kiện đã được xác minh.")
+
+    hook = f"Bạn có biết câu chuyện phía sau {primary}?"
+    context = (
+        f"{primary} thường được nhắc đến trong bối cảnh {era}. "
+        f"Điều đáng tìm hiểu không chỉ là danh tiếng, mà là {conflict}."
     )
-    if safe_extract:
-        body += f"公开资料对他的基础介绍是：{safe_extract}"
-    else:
-        body += "由于本次没有获取到可核对的公开摘要，本期不添加未经来源支撑的生平细节。"
-    risk = record.get("risk")
-    body += (
-        f"本期重点不把戏剧化概括当事实，而是说明：{conflict}。"
-        f"因此，关于人物能力、引语和具体数字，只有在来源明确支持时才会使用。"
+    facts = (
+        f"Theo phần giới thiệu của Wikipedia tiếng Việt, {extract} "
+        "Đây mới là nguồn khởi đầu để nghiên cứu, không phải kết luận cuối cùng."
+    )
+    analysis = (
+        "Khi nhìn lại câu chuyện này, cần tách ba lớp: sự kiện có tài liệu ghi nhận, "
+        "cách các sử gia diễn giải và những chi tiết chỉ xuất hiện trong truyền thuyết. "
+        "Không nên biến suy đoán thành sự thật hoặc gán lời thoại không có nguồn."
     )
     ending = (
-        f"{primary}真正耐人寻味的地方，或许正是他在复杂处境中留下的选择。"
-        "你认为，历史人物应当用成败评价，还是用时代无法提供的标准来要求他？"
+        f"Điều còn cần đối chiếu thêm về {primary} là những nguồn sử liệu độc lập. "
+        "Theo bạn, chi tiết nào trong câu chuyện này đáng được tìm hiểu sâu hơn?"
     )
-    source_note = verification.get("url")
-    script = "\n".join([hook, body, ending])
+    script = "\n\n".join([hook, context, facts, analysis, ending])
     scenes = [
-        {"id": "S01", "start": 0.0, "end": 4.0, "text": hook, "purpose": "hook"},
-        {"id": "S02", "start": 4.0, "end": 12.0, "text": body[:max(1, len(body)//2)], "purpose": "context"},
-        {"id": "S03", "start": 12.0, "end": 20.0, "text": body[len(body)//2:], "purpose": "verification"},
-        {"id": "S04", "start": 20.0, "end": 28.0, "text": ending, "purpose": "closing"},
+        {"id": "S01", "start": 0.0, "end": 5.0, "text": hook, "purpose": "mở đầu gây tò mò"},
+        {"id": "S02", "start": 5.0, "end": 13.0, "text": context, "purpose": "bối cảnh lịch sử"},
+        {"id": "S03", "start": 13.0, "end": 25.0, "text": facts + " " + analysis, "purpose": "dữ kiện và phân tích"},
+        {"id": "S04", "start": 25.0, "end": 32.0, "text": ending, "purpose": "kết luận mở"},
     ]
     return {
-        "title": record["title"],
-        "primary_person": primary,
-        "era": era,
-        "conflict": conflict,
-        "risk": risk,
-        "script": script,
+        "title": record["title"], "primary_person": primary, "era": era,
+        "conflict": conflict, "risk": record.get("risk"),
+        "language": "vi", "script": script,
         "script_sha256": hashlib.sha256(script.encode("utf-8")).hexdigest(),
-        "sources": [source for source in [source_note] if source],
-        "confirmed": "仅包含公开摘要和结构字段；未逐句核证",
-        "hypothesis": "具体数字、引语、苦难场景未由来源支撑时不得加入",
+        "sources": [source_url] if source_url else [],
+        "confirmed": "Đã lấy được phần giới thiệu từ Wikipedia tiếng Việt; chưa đối chiếu độc lập với sử liệu chuyên khảo.",
+        "hypothesis": "Không thêm con số, lời dẫn trực tiếp hoặc tình tiết chưa được nguồn đáng tin cậy xác nhận.",
         "scenes": scenes,
     }
-
 
 def write_prompts(project: dict) -> dict:
     script = project["script"]
@@ -196,9 +239,11 @@ def write_prompts(project: dict) -> dict:
         result.append({
             **scene,
             "image_prompt": (
-                f"历史叙事竖版插图，人物：{script['primary_person']}，时代：{script['era']}，"
-                f"场景：{scene['purpose']}，克制写实，准确服饰与器物，电影光影，无文字，"
-                "不描绘未经证实的具体引语或表情，不现代化，不夸张。"
+                f"Minh họa lịch sử dọc 9:16, nhân vật/chủ đề: {script['primary_person']}, "
+                f"thời kỳ: {script['era']}, cảnh: {scene['purpose']}. "
+                "Phong cách tư liệu lịch sử chân thực, trang phục và khí cụ đúng thời đại, "
+                "ánh sáng điện ảnh tiết chế, không chữ, không logo, không chi tiết hiện đại, "
+                "không tự bịa sự kiện hoặc chân dung như ảnh chụp xác thực."
             ),
         })
     return {"title": script["title"], "style": "historical-realism", "shots": result}
@@ -284,7 +329,7 @@ def update_state(project_dir: Path, state: dict) -> None:
 
 def run(args: argparse.Namespace) -> int:
     output_root = args.output_root.resolve()
-    candidates = discover(args.limit)
+    candidates = discover(args.limit, online=not args.offline)
     if args.offline:
         for candidate in candidates:
             candidate["verification"] = {"status": "not_checked", "reason": "offline mode"}
@@ -397,7 +442,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output-root", type=Path, default=ROOT / "projects/auto-production")
     parser.add_argument("--limit", type=int, default=8)
-    parser.add_argument("--offline", action="store_true", help="Do not make network verification requests")
+    parser.add_argument("--offline", action="store_true", help="Use only the installed catalog; skip online discovery and verification")
     parser.add_argument("--render", action="store_true", help="Render an FFmpeg text-card MP4")
     args = parser.parse_args()
     try:
