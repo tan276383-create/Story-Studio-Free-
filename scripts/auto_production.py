@@ -424,18 +424,52 @@ def render_image_clip(image_path: Path, shot: dict, index: int, project_dir: Pat
     ], check=True)
     return clip
 
-def render_video(project_dir: Path, storyboard: dict, script_text: str, script: dict | None = None) -> dict:
+
+def generate_voiceover(text: str, project_dir: Path, voice: str | None) -> Path | None:
+    """Generate Vietnamese narration through Edge TTS when enabled and reachable."""
+    if not voice or not text.strip():
+        return None
+    try:
+        import asyncio
+        import edge_tts
+        output = project_dir / "voiceover.mp3"
+        asyncio.run(edge_tts.Communicate(text, voice).save(str(output)))
+        return output if output.is_file() and output.stat().st_size > 1000 else None
+    except Exception as exc:
+        print(f"Voiceover unavailable; continuing without audio: {exc}", file=sys.stderr)
+        return None
+
+
+def media_duration(path: Path) -> float | None:
+    ffprobe = probe_tool("ffprobe")
+    if not ffprobe:
+        return None
+    try:
+        value = subprocess.check_output([
+            ffprobe, "-v", "error", "-show_entries", "format=duration",
+            "-of", "default=noprint_wrappers=1:nokey=1", str(path),
+        ], text=True).strip()
+        duration = float(value)
+        return duration if duration > 0 else None
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+
+def render_video(project_dir: Path, storyboard: dict, script_text: str, script: dict | None = None, voice: str | None = "vi-VN-NamMinhNeural") -> dict:
     ffmpeg = probe_tool("ffmpeg")
     ffprobe = probe_tool("ffprobe")
     if not ffmpeg or not ffprobe:
         return {"status": "blocked", "reason": "ffmpeg or ffprobe unavailable"}
 
     images, credits = collect_commons_images(storyboard, script or {}, project_dir)
-    duration = sum(float(s["end"]) - float(s["start"]) for s in storyboard["shots"])
+    audio_path = generate_voiceover(script_text, project_dir, voice)
+    base_duration = sum(float(s["end"]) - float(s["start"]) for s in storyboard["shots"])
+    audio_duration = media_duration(audio_path) if audio_path else None
+    duration = audio_duration or base_duration
+    time_scale = duration / base_duration if base_duration else 1.0
     clips = []
     concat = project_dir / "concat.txt"
     for index, shot in enumerate(storyboard["shots"], start=1):
-        shot_duration = float(shot["end"]) - float(shot["start"])
+        shot_duration = (float(shot["end"]) - float(shot["start"])) * time_scale
         image_path = images.get(shot["id"])
         if image_path and Path(image_path).is_file():
             clip = render_image_clip(Path(image_path), shot, index, project_dir, shot_duration)
@@ -455,14 +489,29 @@ def render_video(project_dir: Path, storyboard: dict, script_text: str, script: 
         "".join(f"file '{clip.as_posix()}'\n" for clip in clips), encoding="utf-8"
     )
     final = project_dir / "final.mp4"
-    subprocess.run([
+    final_command = [
         ffmpeg, "-v", "error", "-y", "-f", "concat", "-safe", "0",
-        "-i", str(concat), "-t", f"{duration:.3f}",
-        "-c:v", "copy", "-movflags", "+faststart", str(final),
-    ], check=True)
+        "-i", str(concat),
+    ]
+    if audio_path:
+        final_command += ["-i", str(audio_path), "-map", "0:v:0", "-map", "1:a:0",
+                          "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-shortest"]
+    else:
+        final_command += ["-c:v", "copy", "-an"]
+    final_command += ["-t", f"{duration:.3f}", "-movflags", "+faststart", str(final)]
+    subprocess.run(final_command, check=True)
+    if audio_path:
+        scaled_shots = [
+            {**shot, "start": float(shot["start"]) * time_scale,
+             "end": float(shot["end"]) * time_scale}
+            for shot in storyboard["shots"]
+        ]
+        (project_dir / "subtitles.srt").write_text(write_subtitles(scaled_shots), encoding="utf-8")
     return {
         "status": "rendered", "file": str(final), "duration_seconds": duration,
-        "audio": "none", "subtitles": "exported separately as subtitles.srt",
+        "audio": str(audio_path) if audio_path else "unavailable; video rendered silently",
+        "voice": voice if audio_path else None,
+        "subtitles": "SRT exported and synced to narration" if audio_path else "SRT exported separately",
         "visual_source": "Wikimedia Commons" if images else "text cards fallback",
         "commons_images": len(images), "image_credits": str(project_dir / "IMAGE_CREDITS.md"),
         "verification": "local FFmpeg render; image licences and attribution listed in IMAGE_CREDITS.md",
@@ -554,7 +603,7 @@ def run(args: argparse.Namespace) -> int:
     )
 
     if args.render:
-        render = render_video(project_dir, storyboard, script["script"], script)
+        render = render_video(project_dir, storyboard, script["script"], script, args.voice)
         save_json(project_dir / "render.json", render)
         if render["status"] == "rendered":
             if "render" not in state["completed_stages"]:
@@ -599,6 +648,10 @@ def main() -> int:
     parser.add_argument("--offline", action="store_true", help="Use only the installed catalog; skip online discovery and verification")
     parser.add_argument("--render", dest="render", action="store_true", default=True, help="Render an FFmpeg text-card MP4 (default)")
     parser.add_argument("--no-render", dest="render", action="store_false", help="Skip MP4 rendering")
+    parser.add_argument("--voice", choices=["vi-VN-NamMinhNeural", "vi-VN-HoaiMyNeural"],
+                        default="vi-VN-NamMinhNeural", help="Vietnamese Edge TTS voice")
+    parser.add_argument("--no-voice", dest="voice", action="store_const", const=None,
+                        help="Render without online narration")
     args = parser.parse_args()
     try:
         return run(args)
