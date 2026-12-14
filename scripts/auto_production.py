@@ -437,14 +437,21 @@ def commons_image_for_scene(scene: dict, script: dict, index: int, assets_dir: P
 def collect_commons_images(storyboard: dict, script: dict, project_dir: Path) -> tuple[dict, list[dict]]:
     images = {}
     credits = []
+    failures = []
     for index, shot in enumerate(storyboard["shots"], start=1):
         try:
             item = commons_image_for_scene(shot, script, index, project_dir / "assets")
-        except Exception:
+        except Exception as exc:
             item = None
+            failures.append(f"- {shot['id']}: lỗi truy vấn Wikimedia Commons: {type(exc).__name__}: {exc}")
         if item:
             images[shot["id"]] = item["file"]
             credits.append(item)
+        else:
+            failures.append(
+                f"- {shot['id']}: không tìm được ảnh có giấy phép phù hợp "
+                f"(chủ đề: {script.get('primary_person') or script.get('title') or 'không rõ'})."
+            )
     lines = [
         "# Ghi công ảnh Wikimedia Commons", "",
         "Chỉ tải ảnh có metadata giấy phép thuộc nhóm CC BY, CC BY-SA, CC0 hoặc phạm vi công cộng. "
@@ -457,6 +464,8 @@ def collect_commons_images(storyboard: dict, script: dict, project_dir: Path) ->
             f"- Trang tệp: {item['description_url']}",
             f"- Liên kết giấy phép: {item['license_url'] or 'Xem trang tệp'}", "",
         ])
+    if failures:
+        lines.extend(["## Cảnh chưa có ảnh", *failures, ""])
     if not credits:
         lines.append("Không tìm được ảnh Commons có metadata giấy phép phù hợp; video dùng thẻ chữ dự phòng.")
     (project_dir / "IMAGE_CREDITS.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
