@@ -112,7 +112,7 @@ class AutoProductionTests(unittest.TestCase):
             captured["url"] = req.full_url
             captured["payload"] = json.loads(req.data)
             return FakeResponse()
-        with tempfile.TemporaryDirectory() as temp, \\
+        with tempfile.TemporaryDirectory() as temp, \
              patch.dict(os.environ, {"GEMINI_API_KEY": "test-key"}), \\
              patch("urllib.request.urlopen", side_effect=fake_urlopen):
             result = ap.generate_gemini_image(scene, script, 1, Path(temp))
