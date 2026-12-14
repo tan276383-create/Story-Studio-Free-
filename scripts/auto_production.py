@@ -287,15 +287,21 @@ def render_text_card(text: str, index: int, project_dir: Path, duration: float) 
     font = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
     image = project_dir / "assets" / f"{index:02d}.png"
     image.parent.mkdir(parents=True, exist_ok=True)
-    text = text.replace("\n", " ")
-    filter_text = ffmpeg_escape(text[:180])
+    # Keep user/history text out of the filter expression: apostrophes, colons,
+    # commas and Vietnamese punctuation are data, not FFmpeg filter syntax.
+    import textwrap
+    text_path = project_dir / "assets" / f"{index:02d}.txt"
+    clean_text = " ".join(str(text).split())
+    wrapped = "\n".join(textwrap.wrap(clean_text[:420], width=28, break_long_words=True))
+    text_path.write_text(wrapped, encoding="utf-8")
+    safe_text_path = ffmpeg_escape(str(text_path.resolve()))
     command = [
         "ffmpeg", "-v", "error", "-y",
         "-f", "lavfi", "-i", "color=c=0x111827:s=1080x1920:d=1",
         "-vf", (
             f"drawbox=x=0:y=0:w=1080:h=1920:color=0x111827@1:t=fill,"
             f"drawbox=x=80:y=280:w=920:h=1360:color=0x1F2937@1:t=fill,"
-            f"drawtext=fontfile={font}:text='{filter_text}':"
+            f"drawtext=fontfile={font}:textfile='{safe_text_path}':"
             "fontcolor=white:fontsize=52:x=(w-text_w)/2:y=(h-text_h)/2:"
             "line_spacing=18:borderw=2:bordercolor=0x000000@0.5"
         ),
