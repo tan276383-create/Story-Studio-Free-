@@ -707,6 +707,12 @@ def run(args: argparse.Namespace) -> int:
         "current_stage": state["current_stage"],
         "blocked_stage": state.get("blocked_stage"),
         "output": str(project_dir / "final.mp4") if (project_dir / "final.mp4").is_file() else None,
+        "render_diagnostics": {
+            "visual_source": load_json(project_dir / "render.json").get("visual_source"),
+            "commons_images": load_json(project_dir / "render.json").get("commons_images", 0),
+            "audio": load_json(project_dir / "render.json").get("audio"),
+            "duration_seconds": load_json(project_dir / "render.json").get("duration_seconds"),
+        } if (project_dir / "render.json").is_file() else None,
     }, ensure_ascii=False, indent=2))
     return 0
 
