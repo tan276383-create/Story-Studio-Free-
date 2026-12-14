@@ -48,9 +48,17 @@ Chạy ngoại tuyến chỉ tạo bản nháp từ catalog đã cài; bản nh�
 bash scripts/auto-production.sh --offline
 ```
 
-Mặc định hệ thống dựng MP4 dọc 9:16 bằng FFmpeg. Trước khi dựng, pipeline tìm ảnh minh họa trên Wikimedia Commons theo từng phân cảnh. Chỉ tải ảnh có metadata giấy phép thuộc nhóm CC BY, CC BY-SA, CC0 hoặc phạm vi công cộng; ảnh có điều khoản phi thương mại (NC), cấm tác phẩm phái sinh (ND), thiếu giấy phép rõ ràng hoặc không tải được sẽ bị bỏ qua. Nếu không có ảnh phù hợp, cảnh đó dùng thẻ chữ dự phòng.
+Mặc định hệ thống dựng MP4 dọc 9:16 bằng FFmpeg sau khi hoàn tất ảnh minh họa AI. Khi có Gemini API, quy trình bắt buộc là:
 
-Mỗi dự án xuất thêm `assets/` chứa ảnh đã tải và `IMAGE_CREDITS.md` ghi tên tệp, tác giả, giấy phép, trang nguồn và liên kết giấy phép. Hãy giữ ghi công khi sử dụng ảnh; tự kiểm tra lại trang tệp trước khi phát hành. Không phải chủ đề nào cũng có ảnh phù hợp.
+1. Gửi toàn bộ kịch bản, phân cảnh và nguồn tham khảo cho Gemini để rà soát nội dung, ghi rõ dữ kiện đã xác nhận và điểm còn nghi vấn.
+2. Tạo `visual_bible.json` và `VISUAL_BIBLE.md`: phong cách hình ảnh thống nhất, bảng màu, ánh sáng, thiết kế nhân vật, bối cảnh và hành động từng cảnh.
+3. Sinh ảnh tham chiếu nhân vật và bối cảnh vào `assets/references/` trước.
+4. Đính kèm các ảnh tham chiếu đó khi sinh ảnh riêng cho từng cảnh vào `assets/scenes/`, giữ nhất quán khuôn mặt, trang phục, đạo cụ và mỹ thuật.
+5. Chỉ khi đủ ảnh cho toàn bộ cảnh mới chuyển sang dựng MP4. Nếu API lỗi hoặc hết quota, quy trình dừng và giữ lại các ảnh đã hoàn tất; chạy lại sau để tiếp tục. Không thay ảnh Gemini bằng ảnh stock hoặc thẻ chữ.
+
+Cấu hình Gemini bằng Codespaces Secret `GEMINI_API_KEY` (không ghi key vào Git hoặc gửi trong chat). Có thể chọn `GEMINI_TEXT_MODEL` và `GEMINI_IMAGE_MODEL` qua biến môi trường. Mặc định API ảnh vẫn bị khóa an toàn: cần đặt `GEMINI_ALLOW_PAID_IMAGE_API=1` sau khi tự kiểm tra trang AI Studio rằng model/project đang có quota miễn phí phù hợp và không phát sinh thanh toán. API key không tự bảo đảm model có free tier; mã nguồn không thể ép nhà cung cấp chỉ trừ quota miễn phí.
+
+Các ảnh tham chiếu và ảnh cảnh được lưu riêng trong dự án; `IMAGE_CREDITS.md` ghi nguồn tạo ảnh. Không cấu hình Gemini thì pipeline sẽ báo thiếu cấu hình và dừng, không quay lại Wikimedia/Openverse.
 
 Giọng đọc mặc định dùng Edge TTS tiếng Việt (Nam Minh), có thể đổi sang Hoài Mỹ bằng `--voice vi-VN-HoaiMyNeural`. Đây là dịch vụ tổng hợp giọng trực tuyến của Microsoft thông qua thư viện Edge TTS: không cần API key và không tích hợp thanh toán trong mã nguồn, nhưng cần internet và không thể cam kết dịch vụ miễn phí/không giới hạn vĩnh viễn. Nếu dịch vụ lỗi, pipeline vẫn dựng video không tiếng và báo trong `render.json`. Dùng `--no-voice` để chủ động tắt giọng đọc. Khi có audio, thời lượng các cảnh và SRT được co giãn theo thời lượng giọng đọc, MP4 được ghép tiếng.
  
