@@ -19,12 +19,13 @@ class AutoProductionTests(unittest.TestCase):
         candidate = ap.discover(limit=1)[0]
         candidate["verification"] = {
             "status": "available",
-            "url": "https://zh.wikipedia.org/wiki/Test",
+            "url": "https://vi.wikipedia.org/wiki/Test",
             "extract": "公开摘要。",
         }
         script = ap.build_script(candidate)
-        self.assertIn("容易被低估", script["script"])
-        self.assertIn("公开资料对他的基础介绍是", script["script"])
+        self.assertIn("Bạn có biết", script["script"])
+        self.assertIn("Theo phần giới thiệu", script["script"])
+        self.assertEqual(script["language"], "vi")
         self.assertIn("具体数字", script["hypothesis"])
         self.assertEqual(len(script["scenes"]), 4)
         self.assertTrue(all(scene["text"] for scene in script["scenes"]))
