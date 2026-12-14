@@ -375,6 +375,87 @@ def image_matches_subject(metadata_text: object, script: dict) -> bool:
     )
 
 
+def generate_gemini_image(scene: dict, script: dict, index: int, assets_dir: Path) -> dict | None:
+    """Generate a scene illustration with the user's Gemini API key (Google AI Studio)."""
+    import base64
+    import os
+
+    api_key = os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY")
+    if not api_key:
+        return None
+    model = os.environ.get("GEMINI_IMAGE_MODEL", "gemini-2.5-flash-image")
+    prompt = str(scene.get("image_prompt") or "").strip()
+    if not prompt:
+        prompt = (
+            f"Create a distinct illustrated scene for this story: {script.get('primary_person')}. "
+            f"Scene action: {scene.get('purpose')}. Narration: {scene.get('text')}. "
+            "Maintain the same character design, costume, props and historical art direction "
+            "across all scenes. Vertical 9:16 cinematic 2D animation illustration, "
+            "rich detailed background, expressive characters, no text, no watermark."
+        )
+    else:
+        prompt += (
+            "\nCreate this as a polished cinematic 2D animated-story illustration, "
+            "not a photograph or stock image. Vertical 9:16 composition. "
+            "Show a specific visual moment matching this scene's narration. "
+            "Keep character appearance, costume, props and art direction consistent. "
+            "No text, subtitles, logos or watermark."
+        )
+    url = (
+        "https://generativelanguage.googleapis.com/v1beta/models/"
+        + urllib.parse.quote(model, safe="-._")
+        + ":generateContent?key=" + urllib.parse.quote(api_key, safe="")
+    )
+    payload = {
+        "contents": [{"parts": [{"text": prompt}]}],
+        "generationConfig": {
+            "responseModalities": ["TEXT", "IMAGE"],
+            "imageConfig": {"aspectRatio": "9:16"},
+        },
+    }
+    request = urllib.request.Request(
+        url, data=json.dumps(payload).encode("utf-8"),
+        headers={"Content-Type": "application/json",
+                 "User-Agent": "Story-Studio-Free-Auto-Production/1.0"},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=180) as response:
+            data = json.loads(response.read().decode("utf-8"))
+    except Exception as exc:
+        print(f"Gemini image generation failed for {scene.get('id')}: {exc}", file=sys.stderr)
+        return None
+    for candidate in data.get("candidates", []):
+        for part in candidate.get("content", {}).get("parts", []):
+            inline = part.get("inlineData") or part.get("inline_data") or {}
+            encoded = inline.get("data")
+            mime = inline.get("mimeType") or inline.get("mime_type") or "image/png"
+            if not encoded:
+                continue
+            try:
+                raw = base64.b64decode(encoded, validate=True)
+            except Exception:
+                continue
+            if not raw:
+                continue
+            suffix = ".jpg" if "jpeg" in mime else ".webp" if "webp" in mime else ".png"
+            assets_dir.mkdir(parents=True, exist_ok=True)
+            filename = f"gemini_{index:02d}{suffix}"
+            destination = assets_dir / filename
+            destination.write_bytes(raw)
+            return {
+                "file": str(destination), "filename": filename,
+                "title": f"Gemini AI illustration — {scene.get('id')}",
+                "description_url": "", "artist": "Generated with Gemini API",
+                "license": "Generated content; review Google's applicable terms",
+                "license_url": "https://ai.google.dev/gemini-api/terms",
+                "description": prompt, "search_query": prompt,
+                "source": "Gemini API", "image_id": f"gemini:{scene.get('id')}",
+            }
+    print(f"Gemini returned no image data for {scene.get('id')}.", file=sys.stderr)
+    return None
+
+
 def commons_image_for_scene(scene: dict, script: dict, index: int, assets_dir: Path,
                             used_image_ids: set[str] | None = None) -> dict | None:
     """Search Commons using both generator and list search APIs; record only reusable images."""
@@ -575,7 +656,7 @@ def openverse_image_for_scene(scene: dict, script: dict, index: int, assets_dir:
 
 def find_reusable_image(scene: dict, script: dict, index: int, assets_dir: Path,
                         used_image_ids: set[str] | None = None) -> dict | None:
-    """Try Commons first, then Openverse if Commons has no suitable reusable result."""
+    """Try Commons then Openverse as a legacy fallback when Gemini is not configured."""
     try:
         image = commons_image_for_scene(scene, script, index, assets_dir, used_image_ids)
     except Exception:
@@ -596,10 +677,12 @@ def collect_commons_images(storyboard: dict, script: dict, project_dir: Path) ->
     used_image_ids: set[str] = set()
     for index, shot in enumerate(storyboard["shots"], start=1):
         try:
-            item = find_reusable_image(shot, script, index, project_dir / "assets", used_image_ids)
+            item = generate_gemini_image(shot, script, index, project_dir / "assets")
+            if item is None:
+                item = find_reusable_image(shot, script, index, project_dir / "assets", used_image_ids)
         except Exception as exc:
             item = None
-            failures.append(f"- {shot['id']}: lỗi truy vấn Wikimedia Commons: {type(exc).__name__}: {exc}")
+            failures.append(f"- {shot['id']}: lỗi tạo hình Gemini: {type(exc).__name__}: {exc}")
         if item:
             unique_id = str(item.get("image_id") or item.get("description_url") or item.get("file"))
             if unique_id in used_image_ids:
