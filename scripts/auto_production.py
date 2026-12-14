@@ -95,7 +95,15 @@ def discover_online(limit: int = 12) -> list[dict]:
             title = item.get("title")
             if not title or title in found:
                 continue
-            if title.strip().casefold() in {"lịch sử việt nam", "lịch sử", "việt nam"}:
+            normalized_title = title.strip().casefold()
+            # Avoid list/catalog pages: they produce generic scripts and poor image matches.
+            broad_markers = ("danh sách", "các triều đại", "danh sách các", "lịch sử việt nam",
+                             "lịch sử", "việt nam", "các vua", "các đời vua")
+            if normalized_title in {"lịch sử việt nam", "lịch sử", "việt nam"}:
+                continue
+            if any(marker in normalized_title for marker in broad_markers):
+                continue
+            if len(normalized_title.split()) < 2:
                 continue
             found[title] = {
                 "id": "viwiki-" + hashlib.sha1(title.encode("utf-8")).hexdigest()[:10],
@@ -569,18 +577,32 @@ def render_image_clip(image_path: Path, shot: dict, index: int, project_dir: Pat
 
 
 def generate_voiceover(text: str, project_dir: Path, voice: str | None) -> Path | None:
-    """Generate Vietnamese narration through Edge TTS when enabled and reachable."""
+    """Generate Vietnamese narration with retry and an alternate Edge voice."""
     if not voice or not text.strip():
         return None
-    try:
-        import asyncio
-        import edge_tts
-        output = project_dir / "voiceover.mp3"
-        asyncio.run(edge_tts.Communicate(text, voice).save(str(output)))
-        return output if output.is_file() and output.stat().st_size > 1000 else None
-    except Exception as exc:
-        print(f"Voiceover unavailable; continuing without audio: {exc}", file=sys.stderr)
-        return None
+    import asyncio
+    import time
+    import edge_tts
+
+    output = project_dir / "voiceover.mp3"
+    alternate = "vi-VN-HoaiMyNeural" if voice != "vi-VN-HoaiMyNeural" else "vi-VN-NamMinhNeural"
+    errors = []
+    for selected_voice in dict.fromkeys((voice, alternate)):
+        for attempt in range(2):
+            try:
+                output.unlink(missing_ok=True)
+                asyncio.run(edge_tts.Communicate(text, selected_voice).save(str(output)))
+                if output.is_file() and output.stat().st_size > 1000:
+                    print(f"Voiceover generated with {selected_voice}.", file=sys.stderr)
+                    return output
+                errors.append(f"{selected_voice}: empty audio response")
+            except Exception as exc:
+                errors.append(f"{selected_voice} attempt {attempt + 1}: {exc}")
+                if attempt == 0:
+                    time.sleep(2)
+    print("Voiceover unavailable after retries; continuing without audio: " + " | ".join(errors[-4:]),
+          file=sys.stderr)
+    return None
 
 
 def media_duration(path: Path) -> float | None:
