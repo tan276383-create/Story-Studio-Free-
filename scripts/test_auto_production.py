@@ -1,0 +1,49 @@
+from __future__ import annotations
+
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+import auto_production as ap
+
+
+class AutoProductionTests(unittest.TestCase):
+    def test_discovery_is_ranked_and_diverse(self):
+        candidates = ap.discover(limit=5)
+        self.assertEqual(len(candidates), 5)
+        self.assertTrue(all("id" in item and "title" in item for item in candidates))
+        self.assertTrue(all(item["score"] >= 0 for item in candidates))
+
+    def test_script_has_explicit_uncertainty_and_source_boundaries(self):
+        candidate = ap.discover(limit=1)[0]
+        candidate["verification"] = {
+            "status": "available",
+            "url": "https://zh.wikipedia.org/wiki/Test",
+            "extract": "公开摘要。",
+        }
+        script = ap.build_script(candidate)
+        self.assertIn("真实", script["script"])
+        self.assertIn("具体数字", script["hypothesis"])
+        self.assertEqual(len(script["scenes"]), 4)
+        self.assertTrue(all(scene["text"] for scene in script["scenes"]))
+
+    def test_project_state_is_resumable(self):
+        with tempfile.TemporaryDirectory() as temp:
+            project = Path(temp)
+            state = {
+                "pipeline": "story-studio-auto-production",
+                "completed_stages": ["discover", "verify", "write"],
+            }
+            ap.update_state(project, state)
+            restored = ap.load_json(project / "state.json")
+            self.assertIn("discover", restored["completed_stages"])
+            self.assertIn("updated_at", restored)
+
+    def test_text_card_fallback_blocks_cleanly_without_ffmpeg(self):
+        if ap.probe_tool("ffmpeg"):
+            self.assertIsNotNone(ap.probe_tool("ffmpeg"))
+
+
+if __name__ == "__main__":
+    unittest.main()

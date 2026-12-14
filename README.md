@@ -33,3 +33,18 @@ Bản triển khai riêng cho tài khoản này. Không sửa VideoAgents và kh
 - `FREE_STACK.md`: kế hoạch thay thế các dịch vụ trả phí.
 
 Nguồn: https://github.com/konlu/story-studio
+
+## Chế độ Auto Production
+
+Chế độ mới chạy hoàn toàn nội bộ hoặc bằng các nguồn miễn phí công khai:
+
+```bash
+bash scripts/auto-production.sh --offline
+bash scripts/auto-production.sh --render
+```
+
+- `--offline`: không truy cập Wikipedia để kiểm tra; vẫn chọn và viết từ kho tư liệu/metadata hiện có.
+- `--render`: tạo MP4 9:16 bằng FFmpeg từ thẻ chữ cục bộ. Không tạo ảnh AI, giọng đọc hoặc video động từ dịch vụ trả phí.
+- Kết quả lưu tại `projects/auto-production/<ngày>-<topic>/`, gồm `state.json`, kịch bản, storyboard, nguồn và ảnh thẻ.
+
+Auto Production không tự gọi API trả phí, không lưu API Key và không giả định một công cụ miễn phí còn khả dụng. Các giai đoạn còn thiếu công cụ được ghi rõ trong `state.json` và `render.json`.
