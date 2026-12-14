@@ -332,25 +332,69 @@ def reusable_commons_license(metadata: dict) -> tuple[bool, str]:
 
 
 def commons_image_for_scene(scene: dict, script: dict, index: int, assets_dir: Path) -> dict | None:
-    """Search Commons with progressively broader subject queries; keep licence checks strict."""
+    """Search Commons using both generator and list search APIs; record only reusable images."""
     subject = str(script.get("primary_person") or script.get("title") or "").strip()
     title = str(script.get("title") or "").strip()
     purpose = str(scene.get("purpose") or "").strip()
-    # The old single query appended a generic scene label to every subject.
-    # Commons often returned no exact matches, so the renderer silently made text cards.
     queries = list(dict.fromkeys(
         query for query in (
             subject,
             f"{subject} Vietnam" if subject else "",
             title,
             f"{subject} {purpose}" if subject and purpose else "",
+            "Vietnam People's Army historical photograph" if "quân đội nhân dân" in subject.casefold() else "",
+            "Vietnam soldiers historical photograph" if "quân đội nhân dân" in subject.casefold() else "",
         ) if query
     ))
     seen_titles = set()
+
+    def usable_image(page: dict, query: str) -> dict | None:
+        page_title = page.get("title", "")
+        if not page_title or page_title in seen_titles:
+            return None
+        seen_titles.add(page_title)
+        info = (page.get("imageinfo") or [{}])[0]
+        metadata = info.get("extmetadata") or {}
+        allowed, license_name = reusable_commons_license(metadata)
+        url = info.get("thumburl") or info.get("url")
+        if not allowed or not url:
+            return None
+        suffix = Path(urllib.parse.urlparse(url).path).suffix.lower()
+        if suffix not in {".jpg", ".jpeg", ".png", ".webp"}:
+            return None
+        request = urllib.request.Request(
+            url, headers={"User-Agent": "Story-Studio-Free-Auto-Production/1.0"}
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=30) as response:
+                if not response.headers.get("Content-Type", "").lower().startswith("image/"):
+                    return None
+                payload = response.read(8 * 1024 * 1024 + 1)
+            if len(payload) > 8 * 1024 * 1024 or not payload:
+                return None
+        except Exception:
+            return None
+        assets_dir.mkdir(parents=True, exist_ok=True)
+        filename = f"commons_{index:02d}{suffix}"
+        destination = assets_dir / filename
+        destination.write_bytes(payload)
+
+        def meta(key: str) -> str:
+            return clean_metadata((metadata.get(key) or {}).get("value"))
+
+        return {
+            "file": str(destination), "filename": filename, "title": page_title,
+            "description_url": info.get("descriptionurl", ""),
+            "artist": meta("Artist") or meta("Credit") or "Không ghi rõ trong metadata",
+            "license": license_name, "license_url": meta("LicenseUrl"),
+            "description": meta("ImageDescription"), "search_query": query,
+        }
+
     for query in queries:
+        # First try generator=search, which returns image metadata in one request.
         params = urllib.parse.urlencode({
             "action": "query", "generator": "search", "gsrsearch": query,
-            "gsrnamespace": "6", "gsrlimit": "12", "prop": "imageinfo",
+            "gsrnamespace": "6", "gsrlimit": "20", "prop": "imageinfo",
             "iiprop": "url|extmetadata", "iiurlwidth": "1600",
             "iiextmetadatafilter": "LicenseShortName|UsageTerms|Artist|Credit|LicenseUrl|AttributionRequired|ImageDescription",
             "format": "json",
@@ -358,47 +402,37 @@ def commons_image_for_scene(scene: dict, script: dict, index: int, assets_dir: P
         data = http_json("https://commons.wikimedia.org/w/api.php?" + params)
         pages = data.get("query", {}).get("pages", {})
         for page in sorted(pages.values(), key=lambda item: item.get("index", 999)):
-            page_title = page.get("title", "")
-            if page_title in seen_titles:
-                continue
-            seen_titles.add(page_title)
-            info = (page.get("imageinfo") or [{}])[0]
-            metadata = info.get("extmetadata") or {}
-            allowed, license_name = reusable_commons_license(metadata)
-            url = info.get("thumburl") or info.get("url")
-            if not allowed or not url:
-                continue
-            suffix = Path(urllib.parse.urlparse(url).path).suffix.lower()
-            if suffix not in {".jpg", ".jpeg", ".png", ".webp"}:
-                continue
-            request = urllib.request.Request(url, headers={"User-Agent": "Story-Studio-Free-Auto-Production/1.0"})
-            try:
-                with urllib.request.urlopen(request, timeout=30) as response:
-                    if not response.headers.get("Content-Type", "").lower().startswith("image/"):
-                        continue
-                    payload = response.read(8 * 1024 * 1024 + 1)
-                if len(payload) > 8 * 1024 * 1024 or not payload:
-                    continue
-            except Exception:
-                continue
-            assets_dir.mkdir(parents=True, exist_ok=True)
-            filename = f"commons_{index:02d}{suffix}"
-            destination = assets_dir / filename
-            destination.write_bytes(payload)
+            item = usable_image(page, query)
+            if item:
+                return item
 
-            def meta(key: str) -> str:
-                return clean_metadata((metadata.get(key) or {}).get("value"))
-
-            return {
-                "file": str(destination), "filename": filename, "title": page_title,
-                "description_url": info.get("descriptionurl", ""),
-                "artist": meta("Artist") or meta("Credit") or "Không ghi rõ trong metadata",
-                "license": license_name, "license_url": meta("LicenseUrl"),
-                "description": meta("ImageDescription"),
-                "search_query": query,
-            }
+        # Fallback to list=search, then request metadata for the returned file titles.
+        search_params = urllib.parse.urlencode({
+            "action": "query", "list": "search", "srsearch": query,
+            "srnamespace": "6", "srlimit": "20", "format": "json",
+        })
+        search_data = http_json("https://commons.wikimedia.org/w/api.php?" + search_params)
+        titles = [
+            item.get("title") for item in search_data.get("query", {}).get("search", [])
+            if item.get("title")
+        ]
+        for offset in range(0, len(titles), 10):
+            batch = titles[offset:offset + 10]
+            if not batch:
+                continue
+            info_params = urllib.parse.urlencode({
+                "action": "query", "titles": "|".join(batch), "prop": "imageinfo",
+                "iiprop": "url|extmetadata", "iiurlwidth": "1600",
+                "iiextmetadatafilter": "LicenseShortName|UsageTerms|Artist|Credit|LicenseUrl|AttributionRequired|ImageDescription",
+                "format": "json",
+            })
+            info_data = http_json("https://commons.wikimedia.org/w/api.php?" + info_params)
+            info_pages = info_data.get("query", {}).get("pages", {})
+            for page in info_pages.values():
+                item = usable_image(page, query)
+                if item:
+                    return item
     return None
-
 
 def collect_commons_images(storyboard: dict, script: dict, project_dir: Path) -> tuple[dict, list[dict]]:
     images = {}
