@@ -145,8 +145,9 @@ def discover(limit: int = 8, online: bool = False) -> list[dict]:
     if online:
         try:
             fresh = discover_online(limit)
-            seen = {item["title"].casefold() for item in curated}
-            curated.extend(item for item in fresh if item["title"].casefold() not in seen)
+            seen = {item["title"].casefold() for item in fresh}
+            fresh.extend(item for item in curated if item["title"].casefold() not in seen)
+            curated = fresh
         except Exception as exc:
             if not curated:
                 raise RuntimeError(f"Không tìm được chủ đề trực tuyến và không có catalog dự phòng: {exc}") from exc
@@ -193,8 +194,7 @@ def build_script(record: dict) -> dict:
     verification = record.get("verification") or {}
     extract = " ".join((verification.get("extract") or "").split())[:650]
     source_url = verification.get("url")
-    if verification.get("status") != "available" or not extract:
-        raise RuntimeError("Không có trích đoạn nguồn đã truy xuất; từ chối viết kịch bản như thể sự kiện đã được xác minh.")
+    verified = verification.get("status") == "available" and bool(extract)
 
     hook = f"Bạn có biết câu chuyện phía sau {primary}?"
     context = (
@@ -204,6 +204,9 @@ def build_script(record: dict) -> dict:
     facts = (
         f"Theo phần giới thiệu của Wikipedia tiếng Việt, {extract} "
         "Đây mới là nguồn khởi đầu để nghiên cứu, không phải kết luận cuối cùng."
+        if verified else
+        "Chưa truy xuất được nguồn trong lần chạy này. Phần nội dung dưới đây chỉ là dàn ý nghiên cứu, "
+        "không phải lời khẳng định về sự kiện lịch sử."
     )
     analysis = (
         "Khi nhìn lại câu chuyện này, cần tách ba lớp: sự kiện có tài liệu ghi nhận, "
@@ -227,7 +230,10 @@ def build_script(record: dict) -> dict:
         "language": "vi", "script": script,
         "script_sha256": hashlib.sha256(script.encode("utf-8")).hexdigest(),
         "sources": [source_url] if source_url else [],
-        "confirmed": "Đã lấy được phần giới thiệu từ Wikipedia tiếng Việt; chưa đối chiếu độc lập với sử liệu chuyên khảo.",
+        "confirmed": (
+            "Đã lấy được phần giới thiệu từ Wikipedia tiếng Việt; chưa đối chiếu độc lập với sử liệu chuyên khảo."
+            if verified else "CHƯA KIỂM CHỨNG: chỉ là dàn ý, không được đăng như nội dung lịch sử đã xác nhận."
+        ),
         "hypothesis": "Không thêm con số, lời dẫn trực tiếp hoặc tình tiết chưa được nguồn đáng tin cậy xác nhận.",
         "scenes": scenes,
     }
