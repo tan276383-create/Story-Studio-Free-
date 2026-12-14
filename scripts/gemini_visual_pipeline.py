@@ -63,6 +63,14 @@ def _request(model: str, key: str, parts: list[dict], modalities: list[str],
             error = {}
         message = str(error.get("message") or raw)[:900]
         if exc.code == 429:
+            # A zero Free Tier quota is a model-access restriction, not a transient burst.
+            if "generate_content_free_tier_" in message and re.search(r"limit:\s*0", message, flags=re.I):
+                raise GeminiPaused(
+                    "Model Gemini tạo ảnh hiện có quota Free Tier bằng 0 cho project/API key này. "
+                    "Đây không phải lỗi hết lượt tạm thời nên chờ hoặc chạy lại sẽ không khắc phục. "
+                    "Không gửi thêm yêu cầu tạo ảnh; các ảnh đã tạo vẫn được giữ. "
+                    "Muốn tiếp tục miễn phí cần dùng dịch vụ/model tạo ảnh có quota miễn phí thực sự. Chi tiết: " + message
+                ) from exc
             retry = None
             for detail in error.get("details", []):
                 if str(detail.get("@type", "")).endswith("RetryInfo"):
