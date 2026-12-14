@@ -23,7 +23,8 @@ class AutoProductionTests(unittest.TestCase):
             "extract": "公开摘要。",
         }
         script = ap.build_script(candidate)
-        self.assertIn("真实", script["script"])
+        self.assertIn("容易被低估", script["script"])
+        self.assertIn("公开资料对他的基础介绍是", script["script"])
         self.assertIn("具体数字", script["hypothesis"])
         self.assertEqual(len(script["scenes"]), 4)
         self.assertTrue(all(scene["text"] for scene in script["scenes"]))
