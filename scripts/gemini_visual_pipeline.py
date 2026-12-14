@@ -25,12 +25,9 @@ def _config() -> tuple[str, str, str]:
     key = os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY")
     if not key:
         raise GeminiPaused("Thiếu GEMINI_API_KEY. Hãy thêm key dưới dạng Codespaces Secret; không gửi key trong chat.")
-    if os.environ.get("GEMINI_ALLOW_PAID_IMAGE_API") != "1":
-        raise GeminiPaused(
-            "Đã tìm thấy Gemini key nhưng API ảnh đang khóa an toàn. "
-            "Không thể xác minh từ API rằng dự án chỉ dùng hạn mức miễn phí; "
-            "chỉ bật GEMINI_ALLOW_PAID_IMAGE_API=1 sau khi kiểm tra giới hạn thanh toán/quota trong AI Studio."
-        )
+    # Use only the user's explicitly configured Gemini API project/key and model.
+    # No paid-provider fallback is permitted. Gemini quota/rate-limit responses are
+    # handled by _request() and pause the resumable pipeline without losing assets.
     text_model = os.environ.get("GEMINI_TEXT_MODEL", "gemini-2.5-flash")
     image_model = os.environ.get("GEMINI_IMAGE_MODEL", "gemini-3.1-flash-lite-image")
     return key, text_model, image_model
