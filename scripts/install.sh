@@ -6,6 +6,7 @@ SKILL_DIR="$ROOT/.agents/skills/story-studio"
 sudo apt-get update
 sudo apt-get install -y --no-install-recommends ffmpeg git curl ca-certificates
 python -m pip install --user --upgrade pip
+python -m pip install --user edge-tts
 
 mkdir -p "$ROOT/.agents/skills"
 if [ -d "$SKILL_DIR/.git" ]; then
