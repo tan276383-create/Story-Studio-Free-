@@ -30,6 +30,14 @@ class AutoProductionTests(unittest.TestCase):
         self.assertEqual(len(script["scenes"]), 4)
         self.assertTrue(all(scene["text"] for scene in script["scenes"]))
 
+    def test_offline_script_is_clearly_marked_unverified(self):
+        candidate = ap.discover(limit=1)[0]
+        candidate["verification"] = {"status": "not_checked"}
+        script = ap.build_script(candidate)
+        self.assertIn("Chưa truy xuất được nguồn", script["script"])
+        self.assertIn("CHƯA KIỂM CHỨNG", script["confirmed"])
+        self.assertEqual(script["language"], "vi")
+
     def test_project_state_is_resumable(self):
         with tempfile.TemporaryDirectory() as temp:
             project = Path(temp)
