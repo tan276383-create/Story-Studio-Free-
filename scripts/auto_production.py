@@ -375,7 +375,8 @@ def image_matches_subject(metadata_text: object, script: dict) -> bool:
     )
 
 
-def commons_image_for_scene(scene: dict, script: dict, index: int, assets_dir: Path) -> dict | None:
+def commons_image_for_scene(scene: dict, script: dict, index: int, assets_dir: Path,
+                            used_image_ids: set[str] | None = None) -> dict | None:
     """Search Commons using both generator and list search APIs; record only reusable images."""
     subject = str(script.get("primary_person") or script.get("title") or "").strip()
     title = str(script.get("title") or "").strip()
@@ -389,10 +390,11 @@ def commons_image_for_scene(scene: dict, script: dict, index: int, assets_dir: P
         ) if query
     ))
     seen_titles = set()
+    used_image_ids = used_image_ids if used_image_ids is not None else set()
 
     def usable_image(page: dict, query: str) -> dict | None:
         page_title = page.get("title", "")
-        if not page_title or page_title in seen_titles:
+        if not page_title or page_title in seen_titles or page_title in used_image_ids:
             return None
         seen_titles.add(page_title)
         info = (page.get("imageinfo") or [{}])[0]
@@ -437,6 +439,7 @@ def commons_image_for_scene(scene: dict, script: dict, index: int, assets_dir: P
             "artist": meta("Artist") or meta("Credit") or "Không ghi rõ trong metadata",
             "license": license_name, "license_url": meta("LicenseUrl"),
             "description": meta("ImageDescription"), "search_query": query,
+            "image_id": page_title,
         }
 
     for query in queries:
@@ -574,7 +577,7 @@ def find_reusable_image(scene: dict, script: dict, index: int, assets_dir: Path,
                         used_image_ids: set[str] | None = None) -> dict | None:
     """Try Commons first, then Openverse if Commons has no suitable reusable result."""
     try:
-        image = commons_image_for_scene(scene, script, index, assets_dir)
+        image = commons_image_for_scene(scene, script, index, assets_dir, used_image_ids)
     except Exception:
         image = None
     if image:
