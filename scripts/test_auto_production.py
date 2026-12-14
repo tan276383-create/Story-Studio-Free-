@@ -91,6 +91,13 @@ class AutoProductionTests(unittest.TestCase):
             "Di tích Nam Việt thời Triệu Đà", script
         ))
 
+    def test_scene_queries_are_distinct_for_nha_trieu(self):
+        script = {"primary_person": "Nhà Triệu", "title": "Nhà Triệu"}
+        queries = [ap.scene_image_queries(
+            {"id": scene_id, "purpose": "bối cảnh lịch sử"}, script
+        )[0] for scene_id in ("S01", "S02", "S03", "S04")]
+        self.assertEqual(len(set(queries)), 4)
+
     def test_openverse_skips_unrelated_licensed_image(self):
         response = {"results": [{
             "title": "Modern bathroom shower",
