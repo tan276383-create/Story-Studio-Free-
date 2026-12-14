@@ -429,12 +429,56 @@ def generate_gemini_image(scene: dict, script: dict, index: int, assets_dir: Pat
                  "User-Agent": "Story-Studio-Free-Auto-Production/1.0"},
         method="POST",
     )
-    try:
-        with urllib.request.urlopen(request, timeout=180) as response:
-            data = json.loads(response.read().decode("utf-8"))
-    except Exception as exc:
-        print(f"Gemini image generation failed for {scene.get('id')}: {exc}", file=sys.stderr)
-        return None
+    import time
+    import re
+    from urllib.error import HTTPError
+
+    # Respect Google's server-provided retry delay for temporary RPM/RPD limits.
+    # A quota limit of zero means this model is not enabled on the project's
+    # current tier; waiting cannot make that model available.
+    attempts = 0
+    while True:
+        try:
+            with urllib.request.urlopen(request, timeout=180) as response:
+                data = json.loads(response.read().decode("utf-8"))
+            break
+        except HTTPError as exc:
+            body = exc.read().decode("utf-8", errors="replace")
+            try:
+                error_data = json.loads(body).get("error", {})
+            except json.JSONDecodeError:
+                error_data = {}
+            message = str(error_data.get("message") or body)
+            if exc.code == 429:
+                if re.search(r"(?:limit|quota)[^\\n]{0,80}\\b0\\b", message, re.I):
+                    raise RuntimeError(
+                        f"Gemini model {model} has zero quota for this project/tier; "
+                        "this is not a temporary exhausted quota, so automatic waiting will not help. "
+                        f"Google response: {message[:500]}"
+                    ) from exc
+                retry_seconds = None
+                for detail in error_data.get("details", []):
+                    if detail.get("@type", "").endswith("RetryInfo"):
+                        delay = str(detail.get("retryDelay", ""))
+                        match = re.fullmatch(r"([0-9.]+)s", delay)
+                        if match:
+                            retry_seconds = float(match.group(1))
+                if retry_seconds is None:
+                    retry_seconds = min(60 * (2 ** attempts), 3600)
+                attempts += 1
+                print(
+                    f"Gemini quota/rate limit for {scene.get('id')}; "
+                    f"waiting {int(retry_seconds)} seconds before retry {attempts}.",
+                    file=sys.stderr,
+                )
+                time.sleep(retry_seconds + 2)
+                continue
+            raise RuntimeError(f"Gemini HTTP {exc.code}: {message[:700]}") from exc
+        except Exception as exc:
+            raise RuntimeError(
+                f"Gemini image generation failed for {scene.get('id')}: "
+                f"{type(exc).__name__}: {exc}"
+            ) from exc
     for candidate in data.get("candidates", []):
         for part in candidate.get("content", {}).get("parts", []):
             inline = part.get("inlineData") or part.get("inline_data") or {}
@@ -807,6 +851,17 @@ def render_video(project_dir: Path, storyboard: dict, script_text: str, script: 
         return {"status": "blocked", "reason": "ffmpeg or ffprobe unavailable"}
 
     images, credits = collect_commons_images(storyboard, script or {}, project_dir)
+    import os
+    if (os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY")) and len(images) != len(storyboard["shots"]):
+        return {
+            "status": "blocked",
+            "reason": "Gemini chưa tạo đủ ảnh cho mọi phân cảnh; dừng dựng để không thay ảnh AI bằng thẻ chữ/ảnh stock.",
+            "visual_source": "Gemini API",
+            "generated_images": len(images),
+            "required_images": len(storyboard["shots"]),
+            "commons_images": 0,
+            "reusable_images": 0,
+        }
     audio_path = generate_voiceover(script_text, project_dir, voice)
     base_duration = sum(float(s["end"]) - float(s["start"]) for s in storyboard["shots"])
     audio_duration = media_duration(audio_path) if audio_path else None
