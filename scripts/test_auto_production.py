@@ -113,13 +113,22 @@ class AutoProductionTests(unittest.TestCase):
             captured["payload"] = json.loads(req.data)
             return FakeResponse()
         with tempfile.TemporaryDirectory() as temp, \
-             patch.dict(os.environ, {"GEMINI_API_KEY": "test-key"}), \
+             patch.dict(os.environ, {"GEMINI_API_KEY": "test-key", "GEMINI_ALLOW_PAID_IMAGE_API": "1"}), \
              patch("urllib.request.urlopen", side_effect=fake_urlopen):
             result = ap.generate_gemini_image(scene, script, 1, Path(temp))
             self.assertTrue(Path(result["file"]).is_file())
         self.assertIn("gemini-2.5-flash-image", captured["url"])
         self.assertEqual(captured["payload"]["generationConfig"]["imageConfig"]["aspectRatio"], "9:16")
         self.assertIn("Triệu Đà", captured["payload"]["contents"][0]["parts"][0]["text"])
+
+    def test_gemini_image_api_is_blocked_without_explicit_billing_opt_in(self):
+        import os
+        scene = {"id": "S01", "purpose": "mở đầu", "text": "Mở đầu"}
+        with patch.dict(os.environ, {"GEMINI_API_KEY": "test-key"}, clear=True):
+            with patch("urllib.request.urlopen") as request:
+                result = ap.generate_gemini_image(scene, {"primary_person": "Test"}, 1, Path("/tmp"))
+        self.assertIsNone(result)
+        request.assert_not_called()
 
     def test_scene_queries_are_distinct_for_nha_trieu(self):
         script = {"primary_person": "Nhà Triệu", "title": "Nhà Triệu"}
