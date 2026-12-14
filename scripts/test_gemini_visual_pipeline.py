@@ -30,12 +30,12 @@ class GeminiVisualPipelineTests(unittest.TestCase):
     def test_config_uses_existing_gemini_key_without_artificial_paid_gate(self):
         with patch.dict("os.environ", {
             "GEMINI_API_KEY": "user-key",
-            "GEMINI_TEXT_MODEL": "gemini-2.5-flash",
+            "GEMINI_TEXT_MODEL": "gemini-3.5-flash-lite",
             "GEMINI_IMAGE_MODEL": "gemini-3.1-flash-lite-image",
         }, clear=True):
             key, text_model, image_model = gp._config()
         self.assertEqual(key, "user-key")
-        self.assertEqual(text_model, "gemini-2.5-flash")
+        self.assertEqual(text_model, "gemini-3.5-flash-lite")
         self.assertEqual(image_model, "gemini-3.1-flash-lite-image")
 
     def test_completed_image_is_reused_without_another_api_call(self):
