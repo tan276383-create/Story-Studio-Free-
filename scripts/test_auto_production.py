@@ -65,6 +65,10 @@ class AutoProductionTests(unittest.TestCase):
         })
         self.assertTrue(allowed)
 
+    def test_voiceover_can_be_disabled_without_network(self):
+        with tempfile.TemporaryDirectory() as temp:
+            self.assertIsNone(ap.generate_voiceover("Nội dung thử", Path(temp), None))
+
     def test_project_state_is_resumable(self):
         with tempfile.TemporaryDirectory() as temp:
             project = Path(temp)
