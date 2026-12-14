@@ -80,6 +80,21 @@ class AutoProductionTests(unittest.TestCase):
             urls = [call.args[0] for call in request.call_args_list]
             self.assertTrue(any("Qu%C3%A2n+%C4%91%E1%BB%99i+nh%C3%A2n+d%C3%A2n+Vi%E1%BB%87t+Nam" in url for url in urls))
 
+    def test_openverse_fallback_requests_commercial_modifiable_licences(self):
+        with patch.object(ap, "http_json", return_value={"results": []}) as request:
+            with tempfile.TemporaryDirectory() as temp:
+                result = ap.openverse_image_for_scene(
+                    {"purpose": "mở đầu"},
+                    {"primary_person": "Quân đội nhân dân Việt Nam",
+                     "title": "Quân đội nhân dân Việt Nam"},
+                    1, Path(temp),
+                )
+        self.assertIsNone(result)
+        self.assertGreaterEqual(request.call_count, 1)
+        first_url = request.call_args_list[0].args[0]
+        self.assertIn("license=cc0%2Cpdm%2Cby%2Cby-sa", first_url)
+        self.assertIn("license_type=commercial%2Cmodification", first_url)
+
     def test_voiceover_can_be_disabled_without_network(self):
         with tempfile.TemporaryDirectory() as temp:
             self.assertIsNone(ap.generate_voiceover("Nội dung thử", Path(temp), None))
