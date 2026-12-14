@@ -339,6 +339,42 @@ def reusable_commons_license(metadata: dict) -> tuple[bool, str]:
     return any(marker in upper for marker in allowed), label
 
 
+def normalize_image_text(value: object) -> str:
+    """Normalize accents and case so Vietnamese subject names match image metadata."""
+    import unicodedata
+    text = unicodedata.normalize("NFKD", str(value or "").casefold())
+    return " ".join("".join(ch for ch in text if not unicodedata.combining(ch)).split())
+
+
+def image_subject_terms(script: dict) -> list[str]:
+    subject = str(script.get("primary_person") or script.get("title") or "").strip()
+    terms = [subject]
+    normalized = normalize_image_text(subject)
+    aliases = {
+        "nha trieu": [
+            "Nhà Triệu", "Triệu Đà", "Triệu Vũ Đế", "Nam Việt", "Nam Viet",
+            "Nanyue", "Zhao Tuo", "Trieu Da", "赵佗", "南越",
+        ],
+        "quan doi nhan dan viet nam": [
+            "Quân đội nhân dân Việt Nam", "Vietnam People's Army",
+            "Vietnamese People's Army", "Vietnam military",
+        ],
+    }
+    terms.extend(aliases.get(normalized, []))
+    return list(dict.fromkeys(term for term in terms if term))
+
+
+def image_matches_subject(metadata_text: object, script: dict) -> bool:
+    """Reject licensed images unless their own metadata identifies the requested subject."""
+    haystack = normalize_image_text(metadata_text)
+    if not haystack:
+        return False
+    return any(
+        normalize_image_text(term) in haystack
+        for term in image_subject_terms(script)
+    )
+
+
 def commons_image_for_scene(scene: dict, script: dict, index: int, assets_dir: Path) -> dict | None:
     """Search Commons using both generator and list search APIs; record only reusable images."""
     subject = str(script.get("primary_person") or script.get("title") or "").strip()
@@ -346,12 +382,10 @@ def commons_image_for_scene(scene: dict, script: dict, index: int, assets_dir: P
     purpose = str(scene.get("purpose") or "").strip()
     queries = list(dict.fromkeys(
         query for query in (
-            subject,
+            *image_subject_terms(script),
             f"{subject} Vietnam" if subject else "",
             title,
             f"{subject} {purpose}" if subject and purpose else "",
-            "Vietnam People's Army historical photograph" if "quân đội nhân dân" in subject.casefold() else "",
-            "Vietnam soldiers historical photograph" if "quân đội nhân dân" in subject.casefold() else "",
         ) if query
     ))
     seen_titles = set()
@@ -363,6 +397,13 @@ def commons_image_for_scene(scene: dict, script: dict, index: int, assets_dir: P
         seen_titles.add(page_title)
         info = (page.get("imageinfo") or [{}])[0]
         metadata = info.get("extmetadata") or {}
+        descriptive_text = " ".join([
+            page_title,
+            clean_metadata((metadata.get("ImageDescription") or {}).get("value")),
+            clean_metadata((metadata.get("ObjectName") or {}).get("value")),
+        ])
+        if not image_matches_subject(descriptive_text, script):
+            return None
         allowed, license_name = reusable_commons_license(metadata)
         url = info.get("thumburl") or info.get("url")
         if not allowed or not url:
@@ -446,10 +487,8 @@ def openverse_image_for_scene(scene: dict, script: dict, index: int, assets_dir:
     """Fallback image search via Openverse, restricted to commercial-use/modification licences."""
     subject = str(script.get("primary_person") or script.get("title") or "").strip()
     queries = list(dict.fromkeys(q for q in (
-        subject,
+        *image_subject_terms(script),
         f"{subject} historical photograph" if subject else "",
-        "Vietnam historical soldiers photograph" if "quân đội" in subject.casefold() else "",
-        "Vietnam historical archive photograph" if "quân đội" in subject.casefold() else "",
     ) if q))
     allowed_licenses = {"cc0", "pdm", "by", "by-sa"}
     for query in queries:
@@ -461,6 +500,10 @@ def openverse_image_for_scene(scene: dict, script: dict, index: int, assets_dir:
         })
         data = http_json("https://api.openverse.org/v1/images/?" + params)
         for item in data.get("results", []):
+            descriptive_text = " ".join(str(item.get(key) or "") for key in
+                                        ("title", "description", "attribution", "creator"))
+            if not image_matches_subject(descriptive_text, script):
+                continue
             license_code = str(item.get("license") or "").lower()
             if license_code not in allowed_licenses:
                 continue
